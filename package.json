@@ -1,0 +1,19 @@
+{
+  "name": "mcp-nexora-ai-model3d",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview",
+    "pages:deploy": "wrangler pages deploy dist --project-name mcp-nexora-ai-model3d"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "wrangler": "4.172.0"
+  }
+}
