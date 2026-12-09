@@ -221,15 +221,6 @@ html {
   scroll-behavior: smooth;
 }
 
-/* Preserve one-finger panning while excluding browser pinch gestures where supported. */
-html.is-zoom-locked,
-html.is-zoom-locked body,
-html.is-zoom-locked #app,
-html.is-zoom-locked .app-shell,
-html.is-zoom-locked main {
-  touch-action: pan-x pan-y;
-}
-
 html.settings-scroll-locked,
 body.settings-scroll-locked {
   overflow: hidden;
@@ -402,7 +393,6 @@ main,
   gap: 4px;
 }
 
-.zoom-toggle,
 .icon-button,
 .button-primary,
 .button-secondary,
@@ -411,7 +401,6 @@ main,
 .project-fab,
 .theme-option,
 .segmented-options button,
-.zoom-setting,
 .inspector-tab {
   display: inline-flex;
   min-block-size: 44px;
@@ -425,22 +414,6 @@ main,
   transition: transform 180ms ease, opacity 180ms ease;
 }
 
-.zoom-toggle {
-  position: relative;
-  inline-size: 44px;
-  block-size: 44px;
-  padding: 0;
-  color: var(--muted);
-  background: transparent;
-}
-
-.zoom-toggle.is-locked,
-.zoom-setting.is-locked {
-  color: var(--success);
-}
-
-.zoom-icon,
-.zoom-icon svg,
 .icon-button svg,
 .button-primary svg,
 .button-secondary svg,
@@ -455,7 +428,6 @@ main,
   flex: 0 0 auto;
 }
 
-.zoom-icon svg,
 .icon-button svg,
 .button-primary svg,
 .button-secondary svg,
@@ -470,22 +442,6 @@ main,
   stroke-width: 1.8;
 }
 
-.zoom-status-dot {
-  position: absolute;
-  inset-block-end: 8px;
-  inset-inline-end: 7px;
-  inline-size: 7px;
-  block-size: 7px;
-  border: 1px solid var(--surface);
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.zoom-toggle.is-unlocked {
-  color: var(--muted);
-}
-
-.zoom-toggle:hover,
 .icon-button:hover,
 .button-secondary:hover,
 .button-quiet:hover,
@@ -495,7 +451,6 @@ main,
   border-color: var(--border-strong);
 }
 
-.zoom-toggle:active,
 .icon-button:active,
 .button-primary:active,
 .button-secondary:active,
@@ -1726,26 +1681,6 @@ main,
   color: var(--text);
   background: var(--surface);
   box-shadow: var(--control-shadow);
-}
-
-.zoom-setting {
-  min-inline-size: 44px;
-  padding-inline: 12px;
-  border-color: var(--border);
-  color: var(--muted);
-  background: var(--surface-soft);
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.zoom-setting-icon svg {
-  display: block;
-  inline-size: 19px;
-  block-size: 19px;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
 }
 
 .settings-section .settings-note {

@@ -92,11 +92,6 @@ const copy = {
     language: "اللغة",
     arabic: "العربية",
     english: "English",
-    zoomLocked: "القفل مفعّل",
-    zoomUnlocked: "التكبير الحر",
-    lockZoom: "قفل تكبير الصفحة باللمس",
-    unlockZoom: "السماح بتكبير الصفحة باللمس",
-    lockDescription: "القفل يمنع التكبير باللمس في المتصفح قدر الإمكان. خيار Force enable zoom في Chrome يتجاوز القفل؛ تقدر تغيّره هنا أو من الشريط العلوي.",
     debugVersion: "الإصدار 0.1.0",
     debugTitle: "تشخيص عرض الهاتف",
     debugCopy: "نسخ التقرير",
@@ -179,11 +174,6 @@ const copy = {
     language: "Language",
     arabic: "العربية",
     english: "English",
-    zoomLocked: "Zoom locked",
-    zoomUnlocked: "Free zoom",
-    lockZoom: "Lock touch zoom",
-    unlockZoom: "Allow touch zoom",
-    lockDescription: "The lock disables browser touch zoom where supported. Chrome's Force enable zoom setting overrides it; change the lock here or from the top bar.",
     debugVersion: "Version 0.1.0",
     debugTitle: "Mobile viewport diagnostics",
     debugCopy: "Copy report",
@@ -230,8 +220,6 @@ const icons = {
   toolScale: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9V4h5M4 4l6 6m10 5v5h-5m5 0-6-6M14 4h6v6m0-6-6 6M4 14v6h6m-6 0 6-6"/></svg>`,
   plus: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
   gear: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 8.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6Z"/><path d="m19.4 13.5 1.1.8-1.1 2-1.3-.5a7.8 7.8 0 0 1-1.4.8l-.2 1.4h-2.3l-.3-1.4a7.8 7.8 0 0 1-1.6 0l-.7 1.2-2-1.1.5-1.3a7.8 7.8 0 0 1-.8-1.4l-1.4-.2v-2.3l1.4-.3a7.8 7.8 0 0 1 0-1.6l-1.2-.7 1.1-2 1.3.5a7.8 7.8 0 0 1 1.4-.8l.2-1.4h2.3l.3 1.4a7.8 7.8 0 0 1 1.6 0l.7-1.2 2 1.1-.5 1.3a7.8 7.8 0 0 1 .8 1.4l1.4.2v2.3l-1.4.3a7.8 7.8 0 0 1 0 1.6Z"/></svg>`,
-  lock: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>`,
-  unlock: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2M12 14v3"/></svg>`,
   arrow: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></svg>`,
   trash: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>`,
   palette: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.1a2 2 0 0 0 1.5-3.3 1.8 1.8 0 0 1 1.4-3h1.1A4.9 4.9 0 0 0 22 9.8C22 6 17.5 3 12 3Z"/><circle cx="7.5" cy="11" r="1"/><circle cx="9.5" cy="7.5" r="1"/><circle cx="14" cy="7" r="1"/></svg>`,
@@ -305,7 +293,11 @@ function t(key: CopyKey): string {
 
 let activeTheme = readStoredValue<ThemeId>("nexora-theme", themeIds, "coral");
 let activeLocale = readStoredValue<Locale>("nexora-locale", ["ar", "en"], "ar");
-let zoomLocked = readStoredValue<"locked" | "unlocked">("nexora-zoom-mode", ["locked", "unlocked"], "locked") === "locked";
+try {
+  window.localStorage.removeItem("nexora-zoom-mode");
+} catch {
+  // Local storage may be unavailable.
+}
 let projects = readProjects();
 let settingsOpen = false;
 let versionTapCount = 0;
@@ -602,7 +594,6 @@ function renderSettingsPanel(route: Route): string {
         <div class="settings-content">
           <section class="settings-section" aria-labelledby="theme-heading"><h3 id="theme-heading">${t("theme")}</h3><div class="theme-options" role="group" aria-label="${t("theme")}">${themeIds.map((theme) => `<button class="theme-option ${activeTheme === theme ? "is-active" : ""}" type="button" data-action="set-theme" data-theme="${theme}" aria-pressed="${activeTheme === theme}"><span class="theme-swatch swatch-${theme}" aria-hidden="true"></span><span>${themeNames[activeLocale][theme]}</span>${activeTheme === theme ? `<span class="theme-check">${icons.check}</span>` : ""}</button>`).join("")}</div></section>
           <section class="settings-section" aria-labelledby="language-heading"><h3 id="language-heading">${t("language")}</h3><div class="segmented-options" role="group" aria-label="${t("language")}"><button type="button" data-action="set-locale" data-locale="ar" aria-pressed="${activeLocale === "ar"}">${t("arabic")}</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="${activeLocale === "en"}">${t("english")}</button></div></section>
-          <section class="settings-section" aria-labelledby="zoom-heading"><h3 id="zoom-heading">${t("lockZoom")}</h3><button class="zoom-setting ${zoomLocked ? "is-locked" : "is-unlocked"}" type="button" data-action="toggle-zoom" aria-label="${zoomLocked ? t("unlockZoom") : t("lockZoom")}" aria-pressed="${zoomLocked}"><span class="zoom-setting-icon">${zoomLocked ? icons.lock : icons.unlock}</span><span>${zoomLocked ? t("zoomLocked") : t("zoomUnlocked")}</span></button><p class="settings-note">${t("lockDescription")}</p></section>
           <section class="settings-section" aria-labelledby="level-heading"><h3 id="level-heading">${t("levelDetails")}</h3>${selectedLevel ? `<div class="readonly-level-heading">${levelBadge(selectedLevel)}</div>${levelInfo(selectedLevel)}` : `<p class="settings-note">${t("chooseLevelFirst")}</p>`}</section>
           <section class="settings-section license-section" aria-labelledby="license-heading"><h3 id="license-heading">${t("licenseLinks")}</h3><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/LICENSE" target="_blank" rel="noreferrer">${t("license")}</a><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">${t("contributing")}</a></section>
           <footer class="settings-version"><button type="button" data-action="version-tap" aria-label="${t("debugVersion")}">${t("debugVersion")}</button></footer>
@@ -652,7 +643,6 @@ function getViewportDiagnostics(): string {
     `screen.width: ${window.screen.width}`,
     `screen.height: ${window.screen.height}`,
     `meta[name=viewport].content: ${viewportMeta?.content ?? "missing"}`,
-    `zoom lock: ${zoomLocked ? "locked" : "unlocked"}`,
     "first 5 elements beyond viewport:",
     ...(offenders.length > 0 ? offenders : [`- ${t("debugNoOverflow")}`]),
   ].join("\n");
@@ -684,10 +674,6 @@ async function copyDebugReport(): Promise<void> {
   focusAfterRender('[data-action="copy-debug"]');
 }
 
-function applyZoomMode(): void {
-  document.documentElement.classList.toggle("is-zoom-locked", zoomLocked);
-}
-
 function render(): void {
   const appRoot = app;
   if (!appRoot) return;
@@ -696,7 +682,6 @@ function render(): void {
   document.documentElement.lang = activeLocale;
   document.documentElement.dir = activeLocale === "ar" ? "rtl" : "ltr";
   document.title = `${getRouteTitle(route)} — ${copy[activeLocale].documentTitle.split(" — ")[0]}`;
-  applyZoomMode();
 
   let screen = "";
   if (route.kind === "projects") {
@@ -717,7 +702,6 @@ function render(): void {
         <a class="brand" href="#/projects" aria-label="${t("brandLabel")}"><span class="brand-mark" aria-hidden="true">${icons.facet}</span><span class="brand-wordmark"><strong>NEXORA</strong><span>3D</span></span></a>
         <div class="topbar-title" title="${escapeHtml(headerProjectName)}">${escapeHtml(headerProjectName)}</div>
         <div class="topbar-actions">
-          <button class="zoom-toggle ${zoomLocked ? "is-locked" : "is-unlocked"}" type="button" data-action="toggle-zoom" aria-pressed="${zoomLocked}" aria-label="${zoomLocked ? t("unlockZoom") : t("lockZoom")}" title="${zoomLocked ? t("zoomLocked") : t("zoomUnlocked")}"><span class="zoom-icon">${zoomLocked ? icons.lock : icons.unlock}</span><span class="zoom-status-dot" aria-hidden="true"></span></button>
           <button class="icon-button settings-trigger" type="button" data-action="open-settings" aria-label="${t("settings")}" aria-haspopup="dialog">${icons.gear}</button>
         </div>
       </header>
@@ -793,11 +777,6 @@ app.addEventListener("click", (event: MouseEvent) => {
       render();
       focusAfterRender(`[data-action="select-inspector"][data-tab="${tab}"]`);
     }
-  } else if (action === "toggle-zoom") {
-    zoomLocked = !zoomLocked;
-    storeValue("nexora-zoom-mode", zoomLocked ? "locked" : "unlocked");
-    render();
-    focusAfterRender('[data-action="toggle-zoom"]');
   } else if (action === "request-delete") {
     pendingDeleteId = control.dataset.projectId ?? null;
     render();
@@ -924,9 +903,5 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
 if (!window.location.hash || window.location.hash === "#") {
   window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/projects`);
 }
-
-document.addEventListener("gesturestart", (event: Event) => {
-  if (zoomLocked) event.preventDefault();
-}, { passive: false });
 
 render();
