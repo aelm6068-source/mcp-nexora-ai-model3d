@@ -2,94 +2,217 @@ import "./styles.css";
 
 type ThemeId = "coral" | "paper" | "sun" | "night";
 type Locale = "ar" | "en";
+type QualityLevel = "weak" | "medium" | "strong";
+type Route =
+  | { kind: "projects" }
+  | { kind: "new" }
+  | { kind: "design"; id: string }
+  | { kind: "not-found" };
+
+interface Project {
+  id: string;
+  name: string;
+  level: QualityLevel;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface DeviceAssessment {
+  cores: number | null;
+  memory: number | null;
+  webgl2: boolean;
+  maxTextureSize: number | null;
+  suggestedLevel: QualityLevel;
+}
 
 const themeIds: ThemeId[] = ["coral", "paper", "sun", "night"];
+const qualityLevels: QualityLevel[] = ["weak", "medium", "strong"];
+const projectStorageKey = "nexora-projects";
 const themeNames: Record<Locale, Record<ThemeId, string>> = {
-  ar: {
-    coral: "مرجان",
-    paper: "ورق",
-    sun: "شمس",
-    night: "ليل",
-  },
-  en: {
-    coral: "Coral",
-    paper: "Paper",
-    sun: "Sun",
-    night: "Night",
-  },
+  ar: { coral: "مرجان", paper: "ورق مزاج", sun: "شمس", night: "ليل" },
+  en: { coral: "Coral", paper: "Paper", sun: "Sun", night: "Night" },
+};
+const qualityNames: Record<Locale, Record<QualityLevel, string>> = {
+  ar: { weak: "ضعيف", medium: "متوسط", strong: "قوي" },
+  en: { weak: "Low", medium: "Medium", strong: "High" },
+};
+const qualityLimits: Record<QualityLevel, { objectTriangles: number; sceneTriangles: number; imageSize: number }> = {
+  weak: { objectTriangles: 10_000, sceneTriangles: 50_000, imageSize: 1024 },
+  medium: { objectTriangles: 50_000, sceneTriangles: 250_000, imageSize: 2048 },
+  strong: { objectTriangles: 200_000, sceneTriangles: 1_000_000, imageSize: 4096 },
 };
 
 const copy = {
   ar: {
     documentTitle: "Nexora 3D — مساحة التصميم",
-    stage: "المرحلة ٢ · تأسيس الواجهة",
+    brandLabel: "العودة إلى مشاريعي",
+    projects: "مشاريعي",
+    projectsIntro: "مساحة عملك ومشاريع التصميم المحفوظة على هذا الجهاز.",
+    newProject: "إنشاء مشروع",
+    newProjectShort: "مشروع جديد",
+    emptyTitle: "لسه مفيش مشاريع",
+    emptyDescription: "ابدأ مشروعك الأول، وهيظهر هنا على هذا الجهاز.",
+    localStorageNote: "الحفظ مؤقت ومحلي في هذا المتصفح.",
+    projectName: "اسم المشروع",
+    projectNamePlaceholder: "مثال: مجسم تجريبي",
+    projectNameRequired: "اكتب اسمًا للمشروع قبل الإنشاء.",
+    quality: "مستوى الجودة",
+    weak: "ضعيف",
+    medium: "متوسط",
+    strong: "قوي",
+    weakDescription: "مناسب للأجهزة الأقل قدرة.",
+    mediumDescription: "توازن بين التفاصيل والأداء.",
+    strongDescription: "تفاصيل أعلى للأجهزة القوية.",
+    objectLimit: "مثلث لكل مجسم",
+    sceneLimit: "مثلث للمشهد كله",
+    imageLimit: "أقصى مقاس للصورة",
+    recommended: "اقتراح الجهاز",
+    recommendedLevel: "المستوى المقترح",
+    recommendationNote: "الاقتراح إرشادي فقط؛ تقدر تختار أي مستوى.",
+    deviceSignals: "إشارات الجهاز المتاحة",
+    cpuCores: "أنوية المعالج المنطقية",
+    memory: "ذاكرة الجهاز المقدّرة",
+    webgl2: "WebGL 2",
+    available: "متاح",
+    unavailable: "غير متاح",
+    maxTexture: "أقصى حجم نسيج WebGL",
+    unknown: "غير معروف",
+    createNow: "إنشاء وفتح التصميم",
+    backToProjects: "العودة إلى مشاريعي",
+    openProject: "فتح المشروع",
+    deleteProject: "حذف المشروع",
+    deleteQuestion: "هل تريد حذف هذا المشروع من هذا الجهاز؟ لا يمكن التراجع عن الحذف.",
+    confirmDelete: "نعم، احذف",
+    cancelDelete: "إلغاء",
+    lastEdited: "آخر تعديل",
+    updatedAtUnknown: "وقت التعديل غير معروف",
+    settings: "الإعدادات",
+    closeSettings: "إغلاق الإعدادات",
     theme: "الثيم",
-    chooseTheme: "اختر ثيمًا",
-    switchLanguage: "التبديل إلى الإنجليزية",
-    tools: "الأدوات",
-    toolsNote: "تُضاف الأدوات في مراحل لاحقة",
-    selectTool: "تحديد",
-    moveTool: "تحريك",
-    rotateTool: "تدوير",
-    scaleTool: "تحجيم",
-    viewport: "مساحة العرض ثلاثي الأبعاد",
-    viewportBadge: "مساحة العرض · عنصر نائب",
-    viewportTitle: "مكان شاشة 3D",
-    viewportDescription: "سيظهر هنا عارض المجسمات في مرحلة لاحقة.",
-    scenePanel: "المشهد والأجسام",
-    sceneEmpty: "المشهد فارغ حاليًا",
-    sceneHint: "سيظهر تسلسل العناصر هنا",
-    propertiesPanel: "الخصائص",
-    propertiesEmpty: "اختر جسمًا لعرض خصائصه",
-    propertiesHint: "لوحة الخصائص جاهزة",
-    status: "هيكل تجريبي جاهز",
-    footerNote: "لا يوجد محرك 3D في هذه المرحلة",
-    addObject: "إضافة جسم — تتاح في مرحلة لاحقة",
-    viewOrientation: "يتبدل التخطيط تلقائيًا مع اتجاه الشاشة",
+    language: "اللغة",
+    arabic: "العربية",
+    english: "English",
+    zoomLocked: "القفل مفعّل",
+    zoomUnlocked: "التكبير الحر",
+    lockZoom: "قفل تكبير الصفحة باللمس",
+    unlockZoom: "السماح بتكبير الصفحة باللمس",
+    lockDescription: "القفل يمنع تكبير الصفحة بالقرص والضغط المزدوج قدر الإمكان. تقدر تغيّره من هنا أو من الشريط العلوي.",
+    levelDetails: "حدود المستوى (للقراءة فقط)",
+    chooseLevelFirst: "تظهر حدود المشروع هنا بعد اختياره أو إنشائه.",
+    objectTriangles: "حد المثلثات لكل مجسم",
+    sceneTriangles: "حد مثلثات المشهد",
+    maxImageSize: "أقصى مقاس للصور",
+    licenseLinks: "الترخيص ومعلومات المشروع",
+    license: "الترخيص AGPL-3.0",
+    contributing: "دليل المساهمة",
+    design: "التصميم",
+    triangleCounter: "المثلثات في المشهد",
+    viewportLaterTitle: "مساحة التصميم جاهزة",
+    viewportLaterDescription: "عارض المجسمات ثلاثي الأبعاد سيضاف في المرحلة الرابعة. لم يتم تحميل محرك 3D في هذه المرحلة.",
+    viewportLabel: "مساحة عرض التصميم — عنصر نائب",
+    stageThree: "المرحلة 3 · الشاشات والإعدادات",
+    emptyScene: "المشهد فارغ حاليًا",
+    currentLevel: "مستوى المشروع",
+    noProjectFound: "المشروع غير موجود على هذا الجهاز",
+    projectMissingDescription: "قد يكون المشروع حُذف أو أُنشئ في متصفح مختلف.",
+    notFound: "الصفحة غير موجودة",
+    projectCountOne: "مشروع واحد",
+    projectCountMany: "مشاريع",
+    savedOnDevice: "محفوظ على هذا الجهاز",
+    close: "إغلاق",
   },
   en: {
     documentTitle: "Nexora 3D — Design workspace",
-    stage: "Stage 2 · Interface foundation",
+    brandLabel: "Back to my projects",
+    projects: "My projects",
+    projectsIntro: "Your workspace and design projects saved on this device.",
+    newProject: "Create a project",
+    newProjectShort: "New project",
+    emptyTitle: "No projects yet",
+    emptyDescription: "Start your first project and it will appear here on this device.",
+    localStorageNote: "Temporary storage is local to this browser.",
+    projectName: "Project name",
+    projectNamePlaceholder: "For example: Test model",
+    projectNameRequired: "Enter a project name before creating it.",
+    quality: "Quality level",
+    weak: "Low",
+    medium: "Medium",
+    strong: "High",
+    weakDescription: "For devices with less available power.",
+    mediumDescription: "A balance between detail and performance.",
+    strongDescription: "More detail for capable devices.",
+    objectLimit: "triangles per object",
+    sceneLimit: "triangles per scene",
+    imageLimit: "maximum image size",
+    recommended: "Device suggestion",
+    recommendedLevel: "Suggested level",
+    recommendationNote: "This is guidance only; you can choose any level.",
+    deviceSignals: "Available device signals",
+    cpuCores: "Logical CPU cores",
+    memory: "Estimated device memory",
+    webgl2: "WebGL 2",
+    available: "Available",
+    unavailable: "Unavailable",
+    maxTexture: "WebGL max texture size",
+    unknown: "Unknown",
+    createNow: "Create and open design",
+    backToProjects: "Back to my projects",
+    openProject: "Open project",
+    deleteProject: "Delete project",
+    deleteQuestion: "Delete this project from this device? This cannot be undone.",
+    confirmDelete: "Yes, delete",
+    cancelDelete: "Cancel",
+    lastEdited: "Last edited",
+    updatedAtUnknown: "Edit time unavailable",
+    settings: "Settings",
+    closeSettings: "Close settings",
     theme: "Theme",
-    chooseTheme: "Choose a theme",
-    switchLanguage: "Switch to Arabic",
-    tools: "Tools",
-    toolsNote: "Tools arrive in later stages",
-    selectTool: "Select",
-    moveTool: "Move",
-    rotateTool: "Rotate",
-    scaleTool: "Scale",
-    viewport: "3D viewport",
-    viewportBadge: "Viewport · Placeholder",
-    viewportTitle: "3D view goes here",
-    viewportDescription: "The model viewer will be added in a later stage.",
-    scenePanel: "Scene & objects",
-    sceneEmpty: "The scene is empty",
-    sceneHint: "Object hierarchy will appear here",
-    propertiesPanel: "Properties",
-    propertiesEmpty: "Select an object to inspect its properties",
-    propertiesHint: "Properties panel placeholder",
-    status: "Foundation preview ready",
-    footerNote: "No 3D engine in this stage",
-    addObject: "Add object — available in a later stage",
-    viewOrientation: "Layout switches automatically with screen orientation",
+    language: "Language",
+    arabic: "العربية",
+    english: "English",
+    zoomLocked: "Zoom locked",
+    zoomUnlocked: "Free zoom",
+    lockZoom: "Lock touch zoom",
+    unlockZoom: "Allow touch zoom",
+    lockDescription: "Locking prevents page pinch and double-tap zoom where supported. Change it here or from the top bar.",
+    levelDetails: "Level limits (read-only)",
+    chooseLevelFirst: "Project limits appear here after you select or create a project.",
+    objectTriangles: "Triangle limit per object",
+    sceneTriangles: "Scene triangle limit",
+    maxImageSize: "Maximum image size",
+    licenseLinks: "License and project information",
+    license: "AGPL-3.0 license",
+    contributing: "Contribution guide",
+    design: "Design",
+    triangleCounter: "Scene triangles",
+    viewportLaterTitle: "Design space is ready",
+    viewportLaterDescription: "The 3D model viewer is planned for stage 4. No 3D engine is loaded in this stage.",
+    viewportLabel: "Design viewport — placeholder",
+    stageThree: "Stage 3 · Screens & settings",
+    emptyScene: "The scene is currently empty",
+    currentLevel: "Project level",
+    noProjectFound: "Project not found on this device",
+    projectMissingDescription: "It may have been deleted or created in a different browser.",
+    notFound: "Page not found",
+    projectCountOne: "1 project",
+    projectCountMany: "projects",
+    savedOnDevice: "Saved on this device",
+    close: "Close",
   },
 } as const;
-
 type CopyKey = keyof (typeof copy)["en"];
 
 const icons = {
   cube: `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="m32 6 22 12.5v27L32 58 10 45.5v-27L32 6Z"/><path d="M10.5 18.8 32 31l21.5-12.2M32 31v26"/><path d="m21 12.2 22 12.6v12.6"/></svg>`,
-  select: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 3 14 11-7 1.2-3.2 5.8L5 3Z"/><path d="m12 15 4 5"/></svg>`,
-  move: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5"/></svg>`,
-  rotate: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.7-4L4 9"/><path d="M4 4v5h5M4 13a8 8 0 0 0 14.7 4L20 15"/><path d="M20 20v-5h-5"/></svg>`,
-  scale: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path d="m4 4 6 6m10-6-6 6M4 20l6-6m10 6-6-6"/></svg>`,
-  layers: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></svg>`,
-  sliders: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>`,
-  palette: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.1a2 2 0 0 0 1.5-3.3 1.8 1.8 0 0 1 1.4-3h1.1A4.9 4.9 0 0 0 22 9.8C22 6 17.5 3 12 3Z"/><circle cx="7.5" cy="11" r="1"/><circle cx="9.5" cy="7.5" r="1"/><circle cx="14" cy="7" r="1"/></svg>`,
-  chevron: `<svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 7.5 5 5 5-5"/></svg>`,
   plus: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
-  sparkle: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg>`,
+  gear: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 8.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6Z"/><path d="m19.4 13.5 1.1.8-1.1 2-1.3-.5a7.8 7.8 0 0 1-1.4.8l-.2 1.4h-2.3l-.3-1.4a7.8 7.8 0 0 1-1.6 0l-.7 1.2-2-1.1.5-1.3a7.8 7.8 0 0 1-.8-1.4l-1.4-.2v-2.3l1.4-.3a7.8 7.8 0 0 1 0-1.6l-1.2-.7 1.1-2 1.3.5a7.8 7.8 0 0 1 1.4-.8l.2-1.4h2.3l.3 1.4a7.8 7.8 0 0 1 1.6 0l.7-1.2 2 1.1-.5 1.3a7.8 7.8 0 0 1 .8 1.4l1.4.2v2.3l-1.4.3a7.8 7.8 0 0 1 0 1.6Z"/></svg>`,
+  lock: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>`,
+  unlock: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2M12 14v3"/></svg>`,
+  arrow: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></svg>`,
+  trash: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>`,
+  palette: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.1a2 2 0 0 0 1.5-3.3 1.8 1.8 0 0 1 1.4-3h1.1A4.9 4.9 0 0 0 22 9.8C22 6 17.5 3 12 3Z"/><circle cx="7.5" cy="11" r="1"/><circle cx="9.5" cy="7.5" r="1"/><circle cx="14" cy="7" r="1"/></svg>`,
+  globe: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>`,
+  check: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>`,
 };
 
 const app = document.querySelector<HTMLDivElement>("#app");
@@ -99,260 +222,500 @@ if (!app) {
 
 function readStoredValue<T extends string>(key: string, values: readonly T[], fallback: T): T {
   try {
-    const storedValue = window.localStorage.getItem(key);
-    return values.find((value) => value === storedValue) ?? fallback;
+    const value = window.localStorage.getItem(key);
+    return values.find((item) => item === value) ?? fallback;
   } catch {
     return fallback;
   }
 }
 
-function storeValue(key: string, value: string): void {
+function storeValue(key: string, value: string): boolean {
   try {
     window.localStorage.setItem(key, value);
+    return true;
   } catch {
-    return;
+    return false;
   }
+}
+
+function readProjects(): Project[] {
+  try {
+    const raw = window.localStorage.getItem(projectStorageKey);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is Project => {
+      if (!item || typeof item !== "object") return false;
+      const project = item as Partial<Project>;
+      return (
+        typeof project.id === "string" &&
+        typeof project.name === "string" &&
+        project.name.trim().length > 0 &&
+        qualityLevels.includes(project.level as QualityLevel) &&
+        typeof project.createdAt === "string" &&
+        typeof project.updatedAt === "string"
+      );
+    });
+  } catch {
+    return [];
+  }
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    const replacements: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return replacements[character] ?? character;
+  });
+}
+
+function t(key: CopyKey): string {
+  return copy[activeLocale][key];
 }
 
 let activeTheme = readStoredValue<ThemeId>("nexora-theme", themeIds, "coral");
 let activeLocale = readStoredValue<Locale>("nexora-locale", ["ar", "en"], "ar");
+let zoomLocked = readStoredValue<"locked" | "unlocked">("nexora-zoom-mode", ["locked", "unlocked"], "locked") === "locked";
+let projects = readProjects();
+let settingsOpen = false;
+let pendingDeleteId: string | null = null;
+let draftProjectName = "";
+let draftProjectLevel: QualityLevel;
+let storageWarning = false;
 
-const toolDefinitions: { key: CopyKey; icon: string }[] = [
-  { key: "selectTool", icon: icons.select },
-  { key: "moveTool", icon: icons.move },
-  { key: "rotateTool", icon: icons.rotate },
-  { key: "scaleTool", icon: icons.scale },
-];
+function assessDevice(): DeviceAssessment {
+  const cores = Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : null;
+  const navigatorWithMemory = navigator as Navigator & { deviceMemory?: number };
+  const memory = Number.isFinite(navigatorWithMemory.deviceMemory) ? navigatorWithMemory.deviceMemory ?? null : null;
+  let webgl2 = false;
+  let maxTextureSize: number | null = null;
+  const canvas = document.createElement("canvas");
+  try {
+    const gl2 = canvas.getContext("webgl2");
+    const gl = gl2 ?? canvas.getContext("webgl");
+    webgl2 = gl2 !== null;
+    if (gl) {
+      maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  } catch {
+    webgl2 = false;
+    maxTextureSize = null;
+  }
 
-app.innerHTML = `
-  <div class="app-shell">
-    <header class="topbar">
-      <a class="brand" href="/" aria-label="Nexora 3D">
-        <span class="brand-mark" aria-hidden="true">${icons.cube}</span>
-        <span class="brand-wordmark"><strong>NEXORA</strong><span>3D</span></span>
-      </a>
-      <div class="topbar-center"><span class="stage-badge" data-copy="stage"></span></div>
-      <div class="topbar-actions">
-        <div class="theme-control">
-          <button class="utility-button theme-trigger" id="theme-trigger" type="button" aria-haspopup="menu" aria-expanded="false">
-            <span class="theme-trigger-icon">${icons.palette}</span>
-            <span id="active-theme-name"></span>
-            <span class="chevron-icon">${icons.chevron}</span>
-          </button>
-          <div class="theme-menu" id="theme-menu" role="menu" hidden>
-            ${themeIds
-              .map(
-                (theme) => `
-                  <button class="theme-option" type="button" role="menuitemradio" aria-checked="false" data-theme-option="${theme}">
-                    <span class="theme-swatch swatch-${theme}" aria-hidden="true"></span>
-                    <span data-theme-name="${theme}"></span>
-                    <span class="theme-check" aria-hidden="true">✓</span>
-                  </button>`,
-              )
-              .join("")}
-          </div>
+  let suggestedLevel: QualityLevel = "weak";
+  if (cores !== null && memory !== null && maxTextureSize !== null && webgl2 && cores >= 8 && memory >= 8 && maxTextureSize >= 16_384) {
+    suggestedLevel = "strong";
+  } else if (cores !== null && memory !== null && maxTextureSize !== null && webgl2 && cores >= 6 && memory >= 4 && maxTextureSize >= 8_192) {
+    suggestedLevel = "medium";
+  }
+
+  return { cores, memory, webgl2, maxTextureSize, suggestedLevel };
+}
+
+const deviceAssessment = assessDevice();
+draftProjectLevel = deviceAssessment.suggestedLevel;
+
+function getRoute(): Route {
+  const hash = window.location.hash.replace(/^#/, "");
+  if (!hash || hash === "/" || hash === "/projects") return { kind: "projects" };
+  if (hash === "/new") return { kind: "new" };
+  const designMatch = hash.match(/^\/design\/([^/]+)$/);
+  if (designMatch?.[1]) {
+    try {
+      return { kind: "design", id: decodeURIComponent(designMatch[1]) };
+    } catch {
+      return { kind: "not-found" };
+    }
+  }
+  return { kind: "not-found" };
+}
+
+function saveProjects(): void {
+  storageWarning = !storeValue(projectStorageKey, JSON.stringify(projects));
+}
+
+function levelName(level: QualityLevel): string {
+  return qualityNames[activeLocale][level];
+}
+
+function numberFormat(value: number): string {
+  return new Intl.NumberFormat(activeLocale === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 0 }).format(value);
+}
+
+function formatDate(dateValue: string): string {
+  const date = new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return t("updatedAtUnknown");
+  return new Intl.DateTimeFormat(activeLocale === "ar" ? "ar-EG" : "en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
+}
+
+function getProject(id: string): Project | undefined {
+  return projects.find((project) => project.id === id);
+}
+
+function getRouteTitle(route: Route): string {
+  if (route.kind === "projects") return t("projects");
+  if (route.kind === "new") return t("newProject");
+  if (route.kind === "design") return getProject(route.id)?.name ?? t("design");
+  return t("notFound");
+}
+
+function levelBadge(level: QualityLevel): string {
+  return `<span class="level-badge level-${level}">${escapeHtml(levelName(level))}</span>`;
+}
+
+function levelInfo(level: QualityLevel): string {
+  const limits = qualityLimits[level];
+  return `
+    <dl class="limit-list">
+      <div><dt>${t("objectTriangles")}</dt><dd>${numberFormat(limits.objectTriangles)}</dd></div>
+      <div><dt>${t("sceneTriangles")}</dt><dd>${numberFormat(limits.sceneTriangles)}</dd></div>
+      <div><dt>${t("maxImageSize")}</dt><dd>${numberFormat(limits.imageSize)} px</dd></div>
+    </dl>`;
+}
+
+function renderProjectCard(project: Project): string {
+  const projectId = escapeHtml(project.id);
+  const projectName = escapeHtml(project.name);
+  const isConfirmingDelete = pendingDeleteId === project.id;
+  return `
+    <article class="project-card">
+      <div class="project-card-main">
+        <div class="project-cube" aria-hidden="true">${icons.cube}</div>
+        <div class="project-card-copy">
+          <h2><a href="#/design/${encodeURIComponent(project.id)}" aria-label="${t("openProject")}: ${projectName}">${projectName}</a></h2>
+          <div class="project-meta">${levelBadge(project.level)}<span class="project-updated"><span>${t("lastEdited")}</span><time datetime="${escapeHtml(project.updatedAt)}">${escapeHtml(formatDate(project.updatedAt))}</time></span></div>
         </div>
-        <button class="utility-button language-button" id="language-button" type="button">
-          <span class="language-glyph" aria-hidden="true">文</span>
-          <span id="language-label"></span>
-        </button>
       </div>
-    </header>
+      ${isConfirmingDelete
+        ? `<div class="delete-confirm" role="group" aria-label="${t("deleteProject")}"><p>${t("deleteQuestion")}</p><div class="delete-confirm-actions"><button class="button-danger" type="button" data-action="confirm-delete" data-project-id="${projectId}">${t("confirmDelete")}</button><button class="button-quiet" type="button" data-action="cancel-delete">${t("cancelDelete")}</button></div></div>`
+        : `<div class="project-card-actions"><a class="button-secondary" href="#/design/${encodeURIComponent(project.id)}">${t("openProject")}</a><button class="icon-button delete-button" type="button" data-action="request-delete" data-project-id="${projectId}" aria-label="${t("deleteProject")}: ${projectName}">${icons.trash}</button></div>`}
+    </article>`;
+}
 
-    <div class="editor-layout">
-      <nav class="tool-rail" aria-label="">
-        <div class="rail-heading" data-copy="tools"></div>
-        <div class="tool-list">
-          ${toolDefinitions
-            .map(
-              ({ key, icon }) => `
-                <button class="tool-button" type="button" disabled aria-label="">
-                  <span class="tool-icon">${icon}</span>
-                  <span class="tool-label" data-copy="${key}"></span>
-                </button>`,
-            )
-            .join("")}
+function renderProjectsScreen(): string {
+  const content = projects.length === 0
+    ? `
+      <section class="empty-projects" aria-labelledby="empty-heading">
+        <div class="empty-illustration" aria-hidden="true">${icons.cube}</div>
+        <h2 id="empty-heading">${t("emptyTitle")}</h2>
+        <p>${t("emptyDescription")}</p>
+        <a class="button-primary" href="#/new">${icons.plus}<span>${t("newProjectShort")}</span></a>
+      </section>`
+    : `<div class="projects-grid" aria-label="${t("projects")}">${projects.map(renderProjectCard).join("")}</div>`;
+  const projectCount = activeLocale === "ar"
+    ? `${numberFormat(projects.length)} ${t("projectCountMany")}`
+    : projects.length === 1 ? t("projectCountOne") : `${numberFormat(projects.length)} ${t("projectCountMany")}`;
+  return `
+    <main class="screen screen-projects">
+      <section class="page-heading">
+        <div class="page-heading-copy"><p class="eyebrow">NEXORA 3D · ${t("savedOnDevice")}</p><h1>${t("projects")}</h1><p class="page-description">${t("projectsIntro")}</p></div>
+        <a class="button-primary heading-action" href="#/new">${icons.plus}<span>${t("newProjectShort")}</span></a>
+      </section>
+      <div class="list-heading"><span>${projectCount}</span><span>${t("localStorageNote")}</span></div>
+      ${content}
+      ${storageWarning ? `<p class="storage-warning" role="status">${activeLocale === "ar" ? "تعذر حفظ التغيير في مساحة تخزين المتصفح." : "The browser could not save this change to local storage."}</p>` : ""}
+    </main>`;
+}
+
+function deviceSignalRows(): string {
+  const cores = deviceAssessment.cores === null ? t("unknown") : numberFormat(deviceAssessment.cores);
+  const memory = deviceAssessment.memory === null ? t("unknown") : `${numberFormat(deviceAssessment.memory)} GB`;
+  const texture = deviceAssessment.maxTextureSize === null ? t("unknown") : `${numberFormat(deviceAssessment.maxTextureSize)} px`;
+  return `
+    <div class="device-signals">
+      <p class="subsection-title">${t("deviceSignals")}</p>
+      <dl class="signal-list">
+        <div><dt>${t("cpuCores")}</dt><dd>${cores}</dd></div>
+        <div><dt>${t("memory")}</dt><dd>${memory}</dd></div>
+        <div><dt>${t("webgl2")}</dt><dd>${deviceAssessment.webgl2 ? t("available") : t("unavailable")}</dd></div>
+        <div><dt>${t("maxTexture")}</dt><dd>${texture}</dd></div>
+      </dl>
+    </div>`;
+}
+
+function renderLevelChoice(level: QualityLevel): string {
+  const limits = qualityLimits[level];
+  const descriptionKey: Record<QualityLevel, CopyKey> = {
+    weak: "weakDescription",
+    medium: "mediumDescription",
+    strong: "strongDescription",
+  };
+  const isRecommended = level === deviceAssessment.suggestedLevel;
+  return `
+    <label class="level-option ${draftProjectLevel === level ? "is-selected" : ""}" for="level-${level}">
+      <input id="level-${level}" type="radio" name="project-level" value="${level}" ${draftProjectLevel === level ? "checked" : ""} />
+      <span class="level-option-heading"><strong>${levelName(level)}</strong>${isRecommended ? `<span class="recommended-chip">${t("recommended")}</span>` : ""}</span>
+      <span class="level-option-description">${t(descriptionKey[level])}</span>
+      <span class="level-option-limits">${numberFormat(limits.objectTriangles)} · ${t("objectLimit")}<br />${numberFormat(limits.sceneTriangles)} · ${t("sceneLimit")}<br />${numberFormat(limits.imageSize)} px · ${t("imageLimit")}</span>
+    </label>`;
+}
+
+function renderNewProjectScreen(): string {
+  return `
+    <main class="screen screen-form">
+      <a class="back-link" href="#/projects">${icons.arrow}<span>${t("backToProjects")}</span></a>
+      <section class="page-heading compact-heading"><div class="page-heading-copy"><p class="eyebrow">NEXORA 3D · ${t("stageThree")}</p><h1>${t("newProject")}</h1><p class="page-description">${t("recommendationNote")}</p></div></section>
+      <form class="project-form" id="project-form">
+        <label class="field-label" for="project-name">${t("projectName")}</label>
+        <input class="text-input" id="project-name" name="project-name" type="text" maxlength="60" required autocomplete="off" placeholder="${t("projectNamePlaceholder")}" value="${escapeHtml(draftProjectName)}" />
+        <fieldset class="level-fieldset">
+          <legend>${t("quality")}</legend>
+          <div class="level-options">${qualityLevels.map(renderLevelChoice).join("")}</div>
+        </fieldset>
+        <div class="recommendation-card">
+          <div class="recommendation-heading"><span class="recommendation-icon">${icons.check}</span><div><p class="eyebrow">${t("recommendedLevel")}</p><strong>${levelName(deviceAssessment.suggestedLevel)}</strong></div></div>
+          <p class="recommendation-note">${t("recommendationNote")}</p>
+          ${deviceSignalRows()}
         </div>
-        <p class="rail-note" data-copy="toolsNote"></p>
-      </nav>
+        <div class="form-actions"><button class="button-primary" type="submit">${icons.plus}<span>${t("createNow")}</span></button></div>
+      </form>
+    </main>`;
+}
 
-      <main class="viewport" aria-label="" data-aria="viewport" tabindex="0">
-        <div class="viewport-toolbar">
-          <div class="viewport-breadcrumb"><span class="breadcrumb-dot"></span><span data-copy="viewportBadge"></span></div>
-          <span class="viewport-scale">100%</span>
+function renderDesignScreen(project: Project): string {
+  const limits = qualityLimits[project.level];
+  return `
+    <main class="screen screen-design">
+      <section class="design-heading">
+        <div><p class="eyebrow">${t("design")}</p><h1>${escapeHtml(project.name)}</h1><div class="design-level-row"><span>${t("currentLevel")}</span>${levelBadge(project.level)}</div></div>
+        <div class="triangle-counter" aria-label="${t("triangleCounter")}"><span>${t("triangleCounter")}</span><strong>${numberFormat(0)} <span>/ ${numberFormat(limits.sceneTriangles)}</span></strong></div>
+      </section>
+      <section class="design-viewport" aria-label="${t("viewportLabel")}">
+        <div class="viewport-toolbar"><span class="viewport-state"><span class="status-dot"></span>${t("emptyScene")}</span><span class="viewport-stage">NEXORA · 03</span></div>
+        <div class="viewport-center"><div class="viewport-message"><div class="viewport-cube" aria-hidden="true">${icons.cube}</div><p class="eyebrow">${t("stageThree")}</p><h2>${t("viewportLaterTitle")}</h2><p>${t("viewportLaterDescription")}</p></div></div>
+        <div class="viewport-footer"><span>${t("currentLevel")}: ${levelBadge(project.level)}</span><span>${numberFormat(0)} / ${numberFormat(limits.sceneTriangles)}</span></div>
+      </section>
+    </main>`;
+}
+
+function renderMissingProjectScreen(route: Route): string {
+  const message = route.kind === "design" ? t("noProjectFound") : t("notFound");
+  const description = route.kind === "design" ? t("projectMissingDescription") : t("projectMissingDescription");
+  return `
+    <main class="screen screen-missing">
+      <div class="missing-card"><div class="empty-illustration" aria-hidden="true">${icons.cube}</div><h1>${message}</h1><p>${description}</p><a class="button-primary" href="#/projects">${icons.arrow}<span>${t("backToProjects")}</span></a></div>
+    </main>`;
+}
+
+function renderSettingsPanel(route: Route): string {
+  if (!settingsOpen) return "";
+  const selectedProject = route.kind === "design" ? getProject(route.id) : undefined;
+  const selectedLevel = selectedProject?.level ?? null;
+  return `
+    <div class="settings-backdrop" id="settings-backdrop">
+      <section class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-heading">
+        <header class="settings-heading"><div><p class="eyebrow">NEXORA 3D</p><h2 id="settings-heading">${t("settings")}</h2></div><button class="icon-button" type="button" data-action="close-settings" aria-label="${t("closeSettings")}">${t("close")}</button></header>
+        <div class="settings-content">
+          <section class="settings-section" aria-labelledby="theme-heading"><h3 id="theme-heading">${t("theme")}</h3><div class="theme-options" role="group" aria-label="${t("theme")}">${themeIds.map((theme) => `<button class="theme-option ${activeTheme === theme ? "is-active" : ""}" type="button" data-action="set-theme" data-theme="${theme}" aria-pressed="${activeTheme === theme}"><span class="theme-swatch swatch-${theme}" aria-hidden="true"></span><span>${themeNames[activeLocale][theme]}</span>${activeTheme === theme ? `<span class="theme-check">${icons.check}</span>` : ""}</button>`).join("")}</div></section>
+          <section class="settings-section" aria-labelledby="language-heading"><h3 id="language-heading">${t("language")}</h3><div class="segmented-options" role="group" aria-label="${t("language")}"><button type="button" data-action="set-locale" data-locale="ar" aria-pressed="${activeLocale === "ar"}">${t("arabic")}</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="${activeLocale === "en"}">${t("english")}</button></div></section>
+          <section class="settings-section" aria-labelledby="zoom-heading"><h3 id="zoom-heading">${t("lockZoom")}</h3><button class="zoom-setting ${zoomLocked ? "is-locked" : "is-unlocked"}" type="button" data-action="toggle-zoom" aria-label="${zoomLocked ? t("unlockZoom") : t("lockZoom")}" aria-pressed="${zoomLocked}"><span class="zoom-setting-icon">${zoomLocked ? icons.lock : icons.unlock}</span><span>${zoomLocked ? t("zoomLocked") : t("zoomUnlocked")}</span></button><p class="settings-note">${t("lockDescription")}</p></section>
+          <section class="settings-section" aria-labelledby="level-heading"><h3 id="level-heading">${t("levelDetails")}</h3>${selectedLevel ? `<div class="readonly-level-heading">${levelBadge(selectedLevel)}</div>${levelInfo(selectedLevel)}` : `<p class="settings-note">${t("chooseLevelFirst")}</p>`}</section>
+          <section class="settings-section license-section" aria-labelledby="license-heading"><h3 id="license-heading">${t("licenseLinks")}</h3><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/LICENSE" target="_blank" rel="noreferrer">${t("license")}</a><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">${t("contributing")}</a></section>
         </div>
-        <div class="viewport-center">
-          <div class="viewport-placeholder">
-            <div class="placeholder-cube">${icons.cube}</div>
-            <p class="placeholder-overline">NEXORA · STAGE 02</p>
-            <h1 data-copy="viewportTitle"></h1>
-            <p class="placeholder-description" data-copy="viewportDescription"></p>
-          </div>
-        </div>
-        <div class="orientation-hint"><span class="orientation-icon">↻</span><span data-copy="viewOrientation"></span></div>
-      </main>
+      </section>
+    </div>`;
+}
 
-      <aside class="panels-area" aria-label="">
-        <section class="panel-card scene-card" aria-labelledby="scene-heading">
-          <div class="panel-heading">
-            <span class="panel-heading-icon">${icons.layers}</span>
-            <h2 id="scene-heading" data-copy="scenePanel"></h2>
-            <button class="panel-action" type="button" disabled aria-label="" data-aria="addObject">${icons.plus}</button>
-          </div>
-          <div class="panel-content scene-content">
-            <div class="empty-state-icon">${icons.cube}</div>
-            <p class="panel-empty-title" data-copy="sceneEmpty"></p>
-            <p class="panel-empty-hint" data-copy="sceneHint"></p>
-          </div>
-        </section>
-
-        <section class="panel-card properties-card" aria-labelledby="properties-heading">
-          <div class="panel-heading">
-            <span class="panel-heading-icon">${icons.sliders}</span>
-            <h2 id="properties-heading" data-copy="propertiesPanel"></h2>
-            <span class="panel-placeholder-tag">—</span>
-          </div>
-          <div class="panel-content properties-content">
-            <div class="properties-placeholder">
-              <span class="properties-sparkle">${icons.sparkle}</span>
-              <p class="panel-empty-title" data-copy="propertiesEmpty"></p>
-              <p class="panel-empty-hint" data-copy="propertiesHint"></p>
-            </div>
-          </div>
-        </section>
-      </aside>
-    </div>
-
-    <footer class="statusbar">
-      <div class="status-left"><span class="status-indicator"></span><span data-copy="status"></span></div>
-      <div class="status-right"><span class="status-separator"></span><span data-copy="footerNote"></span></div>
-    </footer>
-  </div>
-`;
-
-function requireElement<T extends Element>(element: T | null, selector: string): T {
-  if (!element) {
-    throw new Error(`The interface element ${selector} is missing.`);
+function applyZoomMode(): void {
+  const viewportMeta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  const defaultViewport = "width=device-width, initial-scale=1.0, viewport-fit=cover";
+  document.documentElement.classList.toggle("is-zoom-locked", zoomLocked);
+  if (viewportMeta) {
+    viewportMeta.content = zoomLocked ? `${defaultViewport}, maximum-scale=1, user-scalable=no` : defaultViewport;
   }
-  return element;
 }
 
-const themeTrigger = requireElement(document.querySelector<HTMLButtonElement>("#theme-trigger"), "#theme-trigger");
-const themeMenu = requireElement(document.querySelector<HTMLDivElement>("#theme-menu"), "#theme-menu");
-const languageButton = requireElement(document.querySelector<HTMLButtonElement>("#language-button"), "#language-button");
-const themeControl = requireElement(document.querySelector<HTMLDivElement>(".theme-control"), ".theme-control");
-
-function setMenuOpen(isOpen: boolean): void {
-  themeMenu.hidden = !isOpen;
-  themeTrigger.setAttribute("aria-expanded", String(isOpen));
-}
-
-function applyTheme(): void {
+function render(): void {
+  const appRoot = app;
+  if (!appRoot) return;
+  const route = getRoute();
   document.documentElement.dataset.theme = activeTheme;
-  const activeThemeName = document.querySelector<HTMLSpanElement>("#active-theme-name");
-  if (activeThemeName) {
-    activeThemeName.textContent = themeNames[activeLocale][activeTheme];
-  }
-  themeMenu.querySelectorAll<HTMLButtonElement>("[data-theme-option]").forEach((option) => {
-    const isActive = option.dataset.themeOption === activeTheme;
-    option.setAttribute("aria-checked", String(isActive));
-  });
-  themeTrigger.setAttribute(
-    "aria-label",
-    `${copy[activeLocale].theme}: ${themeNames[activeLocale][activeTheme]}`,
-  );
-}
-
-function applyLocale(): void {
   document.documentElement.lang = activeLocale;
   document.documentElement.dir = activeLocale === "ar" ? "rtl" : "ltr";
-  document.title = copy[activeLocale].documentTitle;
+  document.title = `${getRouteTitle(route)} — ${copy[activeLocale].documentTitle.split(" — ")[0]}`;
+  applyZoomMode();
 
-  document.querySelectorAll<HTMLElement>("[data-copy]").forEach((element) => {
-    const key = element.dataset.copy as CopyKey | undefined;
-    if (key) {
-      element.textContent = copy[activeLocale][key];
-    }
-  });
-
-  document.querySelectorAll<HTMLElement>("[data-aria]").forEach((element) => {
-    const key = element.dataset.aria as CopyKey | undefined;
-    if (key) {
-      element.setAttribute("aria-label", copy[activeLocale][key]);
-    }
-  });
-
-  document.querySelectorAll<HTMLButtonElement>(".tool-button").forEach((button, index) => {
-    const tool = toolDefinitions[index];
-    if (tool) {
-      button.setAttribute("aria-label", copy[activeLocale][tool.key]);
-    }
-  });
-
-  themeMenu.setAttribute("aria-label", copy[activeLocale].chooseTheme);
-  themeMenu.querySelectorAll<HTMLElement>("[data-theme-name]").forEach((element) => {
-    const theme = element.dataset.themeName as ThemeId | undefined;
-    if (theme) {
-      element.textContent = themeNames[activeLocale][theme];
-    }
-  });
-
-  languageButton.setAttribute("aria-label", copy[activeLocale].switchLanguage);
-  const languageLabel = document.querySelector<HTMLSpanElement>("#language-label");
-  if (languageLabel) {
-    languageLabel.textContent = activeLocale === "ar" ? "English" : "العربية";
+  let screen = "";
+  if (route.kind === "projects") {
+    screen = renderProjectsScreen();
+  } else if (route.kind === "new") {
+    screen = renderNewProjectScreen();
+  } else if (route.kind === "design") {
+    const project = getProject(route.id);
+    screen = project ? renderDesignScreen(project) : renderMissingProjectScreen(route);
+  } else {
+    screen = renderMissingProjectScreen(route);
   }
 
-  const toolRail = document.querySelector<HTMLElement>(".tool-rail");
-  if (toolRail) {
-    toolRail.setAttribute("aria-label", copy[activeLocale].tools);
-  }
-  const panelsArea = document.querySelector<HTMLElement>(".panels-area");
-  if (panelsArea) {
-    panelsArea.setAttribute("aria-label", `${copy[activeLocale].scenePanel} · ${copy[activeLocale].propertiesPanel}`);
-  }
-
-  applyTheme();
+  const headerProjectName = route.kind === "design" ? getProject(route.id)?.name ?? t("design") : getRouteTitle(route);
+  appRoot.innerHTML = `
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#/projects" aria-label="${t("brandLabel")}"><span class="brand-mark" aria-hidden="true">${icons.cube}</span><span class="brand-wordmark"><strong>NEXORA</strong><span>3D</span></span></a>
+        <div class="topbar-title" title="${escapeHtml(headerProjectName)}">${escapeHtml(headerProjectName)}</div>
+        <div class="topbar-actions">
+          <button class="zoom-toggle ${zoomLocked ? "is-locked" : "is-unlocked"}" type="button" data-action="toggle-zoom" aria-pressed="${zoomLocked}" aria-label="${zoomLocked ? t("unlockZoom") : t("lockZoom")}"><span class="zoom-icon">${zoomLocked ? icons.lock : icons.unlock}</span><span>${zoomLocked ? t("zoomLocked") : t("zoomUnlocked")}</span></button>
+          <button class="icon-button settings-trigger" type="button" data-action="open-settings" aria-label="${t("settings")}" aria-haspopup="dialog">${icons.gear}</button>
+        </div>
+      </header>
+      ${screen}
+      ${renderSettingsPanel(route)}
+      <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
+    </div>`;
 }
 
-themeTrigger.addEventListener("click", () => {
-  setMenuOpen(themeMenu.hasAttribute("hidden"));
-});
+function focusAfterRender(selector: string): void {
+  window.requestAnimationFrame(() => app?.querySelector<HTMLElement>(selector)?.focus());
+}
 
-themeMenu.addEventListener("click", (event: MouseEvent) => {
+app.addEventListener("click", (event: MouseEvent) => {
   const target = event.target;
-  if (!(target instanceof Element)) {
+  if (!(target instanceof Element)) return;
+  const backdrop = target.closest<HTMLDivElement>("#settings-backdrop");
+  if (backdrop && target === backdrop) {
+    settingsOpen = false;
+    render();
+    focusAfterRender('[data-action="open-settings"]');
     return;
   }
-  const option = target.closest<HTMLButtonElement>("[data-theme-option]");
-  const selectedTheme = option?.dataset.themeOption;
-  if (selectedTheme && themeIds.includes(selectedTheme as ThemeId)) {
-    activeTheme = selectedTheme as ThemeId;
-    storeValue("nexora-theme", activeTheme);
-    applyTheme();
-    setMenuOpen(false);
-    themeTrigger.focus();
+
+  const control = target.closest<HTMLElement>("[data-action]");
+  if (!control) return;
+  const action = control.dataset.action;
+
+  if (action === "open-settings") {
+    settingsOpen = true;
+    render();
+    focusAfterRender('[data-action="close-settings"]');
+  } else if (action === "close-settings") {
+    settingsOpen = false;
+    render();
+    focusAfterRender('[data-action="open-settings"]');
+  } else if (action === "set-theme") {
+    const theme = control.dataset.theme;
+    if (themeIds.includes(theme as ThemeId)) {
+      activeTheme = theme as ThemeId;
+      storeValue("nexora-theme", activeTheme);
+      render();
+      focusAfterRender(`[data-action="set-theme"][data-theme="${activeTheme}"]`);
+    }
+  } else if (action === "set-locale") {
+    const locale = control.dataset.locale;
+    if (locale === "ar" || locale === "en") {
+      activeLocale = locale;
+      storeValue("nexora-locale", activeLocale);
+      render();
+      focusAfterRender(`[data-action="set-locale"][data-locale="${activeLocale}"]`);
+    }
+  } else if (action === "toggle-zoom") {
+    zoomLocked = !zoomLocked;
+    storeValue("nexora-zoom-mode", zoomLocked ? "locked" : "unlocked");
+    render();
+    focusAfterRender('[data-action="toggle-zoom"]');
+  } else if (action === "request-delete") {
+    pendingDeleteId = control.dataset.projectId ?? null;
+    render();
+    focusAfterRender('[data-action="confirm-delete"]');
+  } else if (action === "cancel-delete") {
+    pendingDeleteId = null;
+    render();
+    focusAfterRender('[data-action="request-delete"]');
+  } else if (action === "confirm-delete") {
+    const projectId = control.dataset.projectId;
+    if (projectId) {
+      projects = projects.filter((project) => project.id !== projectId);
+      pendingDeleteId = null;
+      saveProjects();
+      render();
+      const liveRegion = app.querySelector<HTMLDivElement>("#live-region");
+      if (liveRegion) liveRegion.textContent = activeLocale === "ar" ? "تم حذف المشروع." : "Project deleted.";
+      focusAfterRender('[href="#/new"]');
+    }
   }
 });
 
-languageButton.addEventListener("click", () => {
-  activeLocale = activeLocale === "ar" ? "en" : "ar";
-  storeValue("nexora-locale", activeLocale);
-  applyLocale();
-});
-
-document.addEventListener("pointerdown", (event: PointerEvent) => {
+app.addEventListener("input", (event: Event) => {
   const target = event.target;
-  if (target instanceof Node && !themeControl.contains(target)) {
-    setMenuOpen(false);
+  if (target instanceof HTMLInputElement && target.id === "project-name") {
+    target.setCustomValidity("");
+    draftProjectName = target.value;
   }
+});
+
+app.addEventListener("change", (event: Event) => {
+  const target = event.target;
+  if (target instanceof HTMLInputElement && target.name === "project-level" && qualityLevels.includes(target.value as QualityLevel)) {
+    draftProjectLevel = target.value as QualityLevel;
+    render();
+    focusAfterRender(`#level-${draftProjectLevel}`);
+  }
+});
+
+app.addEventListener("submit", (event: SubmitEvent) => {
+  const target = event.target;
+  if (!(target instanceof HTMLFormElement) || target.id !== "project-form") return;
+  event.preventDefault();
+  const input = target.querySelector<HTMLInputElement>("#project-name");
+  const name = input?.value.trim() ?? "";
+  if (!name) {
+    input?.setCustomValidity(t("projectNameRequired"));
+    input?.reportValidity();
+    return;
+  }
+  input?.setCustomValidity("");
+  const timestamp = new Date().toISOString();
+  const id = typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const project: Project = { id, name, level: draftProjectLevel, createdAt: timestamp, updatedAt: timestamp };
+  projects = [project, ...projects];
+  saveProjects();
+  draftProjectName = "";
+  settingsOpen = false;
+  window.location.hash = `/design/${encodeURIComponent(id)}`;
+});
+
+window.addEventListener("hashchange", () => {
+  settingsOpen = false;
+  pendingDeleteId = null;
+  render();
 });
 
 document.addEventListener("keydown", (event: KeyboardEvent) => {
-  if (event.key === "Escape" && !themeMenu.hidden) {
-    setMenuOpen(false);
-    themeTrigger.focus();
+  if (!settingsOpen) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    settingsOpen = false;
+    render();
+    focusAfterRender('[data-action="open-settings"]');
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const panel = app?.querySelector<HTMLElement>(".settings-panel");
+  const focusable = panel ? Array.from(panel.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled])')) : [];
+  if (focusable.length === 0) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first?.focus();
   }
 });
 
-applyLocale();
+if (!window.location.hash || window.location.hash === "#") {
+  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/projects`);
+}
+
+render();
