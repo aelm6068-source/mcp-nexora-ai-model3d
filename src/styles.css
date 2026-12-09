@@ -102,9 +102,19 @@ html {
   scroll-behavior: smooth;
 }
 
-/* Keep normal page panning while excluding browser pinch gestures when zoom lock is on. */
-html.is-zoom-locked {
+/* Keep single-finger panning while excluding browser pinch gestures when supported. */
+html.is-zoom-locked,
+html.is-zoom-locked body,
+html.is-zoom-locked #app,
+html.is-zoom-locked .app-shell,
+html.is-zoom-locked main {
   touch-action: pan-x pan-y;
+}
+
+html.settings-scroll-locked,
+body.settings-scroll-locked {
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 body {
@@ -163,7 +173,7 @@ button:disabled {
 .app-shell {
   display: flex;
   min-height: 100vh;
-  min-height: 100svh;
+  min-height: 100dvh;
   flex-direction: column;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
 }
@@ -1094,7 +1104,10 @@ button:disabled {
 .settings-backdrop {
   position: fixed;
   z-index: 20;
-  inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  inset: 0;
+  block-size: 100vh;
+  block-size: 100dvh;
+  max-inline-size: 100dvw;
   background: rgb(14 15 19 / 36%);
 }
 
@@ -1103,7 +1116,8 @@ button:disabled {
   inset-block: 0;
   inset-inline-end: 0;
   display: flex;
-  width: min(390px, 100%);
+  width: min(360px, 90dvw);
+  max-inline-size: 100%;
   flex-direction: column;
   overflow: hidden;
   border-inline-start: 1px solid var(--border);
@@ -1340,7 +1354,7 @@ button:disabled {
     inset-block: auto 0;
     inset-inline: 0;
     width: 100%;
-    max-height: min(84svh, 720px);
+    max-height: min(85dvh, 720px);
     border: 1px solid var(--border);
     border-bottom: 0;
     border-radius: var(--card-radius) var(--card-radius) 0 0;

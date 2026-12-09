@@ -96,7 +96,7 @@ const copy = {
     zoomUnlocked: "التكبير الحر",
     lockZoom: "قفل تكبير الصفحة باللمس",
     unlockZoom: "السماح بتكبير الصفحة باللمس",
-    lockDescription: "القفل يمنع تكبير الصفحة بالقرص والضغط المزدوج قدر الإمكان. تقدر تغيّره من هنا أو من الشريط العلوي.",
+    lockDescription: "القفل يمنع التكبير باللمس في المتصفح قدر الإمكان. خيار Force enable zoom في Chrome يتجاوز القفل؛ تقدر تغيّره هنا أو من الشريط العلوي.",
     levelDetails: "حدود المستوى (للقراءة فقط)",
     chooseLevelFirst: "تظهر حدود المشروع هنا بعد اختياره أو إنشائه.",
     objectTriangles: "حد المثلثات لكل مجسم",
@@ -174,7 +174,7 @@ const copy = {
     zoomUnlocked: "Free zoom",
     lockZoom: "Lock touch zoom",
     unlockZoom: "Allow touch zoom",
-    lockDescription: "Locking prevents page pinch and double-tap zoom where supported. Change it here or from the top bar.",
+    lockDescription: "The lock disables browser touch zoom where supported. Chrome's Force enable zoom setting overrides it; change the lock here or from the top bar.",
     levelDetails: "Level limits (read-only)",
     chooseLevelFirst: "Project limits appear here after you select or create a project.",
     objectTriangles: "Triangle limit per object",
@@ -283,10 +283,42 @@ let activeLocale = readStoredValue<Locale>("nexora-locale", ["ar", "en"], "ar");
 let zoomLocked = readStoredValue<"locked" | "unlocked">("nexora-zoom-mode", ["locked", "unlocked"], "locked") === "locked";
 let projects = readProjects();
 let settingsOpen = false;
+let settingsScrollY: number | null = null;
 let pendingDeleteId: string | null = null;
 let draftProjectName = "";
 let draftProjectLevel: QualityLevel;
 let storageWarning = false;
+
+function setSettingsOpen(open: boolean): void {
+  if (settingsOpen === open) return;
+  settingsOpen = open;
+
+  if (open) {
+    settingsScrollY = window.scrollY;
+    document.documentElement.classList.add("settings-scroll-locked");
+    document.body.classList.add("settings-scroll-locked");
+    document.body.style.position = "fixed";
+    document.body.style.insetBlockStart = `-${settingsScrollY}px`;
+    document.body.style.inlineSize = "100%";
+    document.body.style.overflow = "hidden";
+    return;
+  }
+
+  const scrollY = settingsScrollY;
+  settingsScrollY = null;
+  document.documentElement.classList.remove("settings-scroll-locked");
+  document.body.classList.remove("settings-scroll-locked");
+  document.body.style.removeProperty("position");
+  document.body.style.removeProperty("inset-block-start");
+  document.body.style.removeProperty("inline-size");
+  document.body.style.removeProperty("overflow");
+  if (scrollY !== null) {
+    const previousScrollBehavior = document.documentElement.style.scrollBehavior;
+    document.documentElement.style.scrollBehavior = "auto";
+    window.scrollTo(0, scrollY);
+    document.documentElement.style.scrollBehavior = previousScrollBehavior;
+  }
+}
 
 function assessDevice(): DeviceAssessment {
   const cores = Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : null;
@@ -513,6 +545,7 @@ function renderSettingsPanel(route: Route): string {
   return `
     <div class="settings-backdrop" id="settings-backdrop">
       <section class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-heading">
+        <div class="settings-grabber" aria-hidden="true"><span></span></div>
         <header class="settings-heading"><div><p class="eyebrow">NEXORA 3D</p><h2 id="settings-heading">${t("settings")}</h2></div><button class="icon-button" type="button" data-action="close-settings" aria-label="${t("closeSettings")}">${t("close")}</button></header>
         <div class="settings-content">
           <section class="settings-section" aria-labelledby="theme-heading"><h3 id="theme-heading">${t("theme")}</h3><div class="theme-options" role="group" aria-label="${t("theme")}">${themeIds.map((theme) => `<button class="theme-option ${activeTheme === theme ? "is-active" : ""}" type="button" data-action="set-theme" data-theme="${theme}" aria-pressed="${activeTheme === theme}"><span class="theme-swatch swatch-${theme}" aria-hidden="true"></span><span>${themeNames[activeLocale][theme]}</span>${activeTheme === theme ? `<span class="theme-check">${icons.check}</span>` : ""}</button>`).join("")}</div></section>
@@ -530,7 +563,8 @@ function applyZoomMode(): void {
   const defaultViewport = "width=device-width, initial-scale=1.0, viewport-fit=cover";
   document.documentElement.classList.toggle("is-zoom-locked", zoomLocked);
   if (viewportMeta) {
-    viewportMeta.content = zoomLocked ? `${defaultViewport}, maximum-scale=1, user-scalable=no` : defaultViewport;
+    const nextContent = zoomLocked ? `${defaultViewport}, maximum-scale=1, user-scalable=no` : defaultViewport;
+    if (viewportMeta.content !== nextContent) viewportMeta.content = nextContent;
   }
 }
 
@@ -582,7 +616,7 @@ app.addEventListener("click", (event: MouseEvent) => {
   if (!(target instanceof Element)) return;
   const backdrop = target.closest<HTMLDivElement>("#settings-backdrop");
   if (backdrop && target === backdrop) {
-    settingsOpen = false;
+    setSettingsOpen(false);
     render();
     focusAfterRender('[data-action="open-settings"]');
     return;
@@ -593,11 +627,11 @@ app.addEventListener("click", (event: MouseEvent) => {
   const action = control.dataset.action;
 
   if (action === "open-settings") {
-    settingsOpen = true;
+    setSettingsOpen(true);
     render();
     focusAfterRender('[data-action="close-settings"]');
   } else if (action === "close-settings") {
-    settingsOpen = false;
+    setSettingsOpen(false);
     render();
     focusAfterRender('[data-action="open-settings"]');
   } else if (action === "set-theme") {
@@ -680,12 +714,12 @@ app.addEventListener("submit", (event: SubmitEvent) => {
   projects = [project, ...projects];
   saveProjects();
   draftProjectName = "";
-  settingsOpen = false;
+  setSettingsOpen(false);
   window.location.hash = `/design/${encodeURIComponent(id)}`;
 });
 
 window.addEventListener("hashchange", () => {
-  settingsOpen = false;
+  setSettingsOpen(false);
   pendingDeleteId = null;
   render();
 });
@@ -694,7 +728,7 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
   if (!settingsOpen) return;
   if (event.key === "Escape") {
     event.preventDefault();
-    settingsOpen = false;
+    setSettingsOpen(false);
     render();
     focusAfterRender('[data-action="open-settings"]');
     return;
