@@ -1,12 +1,13 @@
 import "./styles.css";
 import { getViewportMetrics } from "./renderer-metrics";
+import { LEVEL_LIMITS, QUALITY_LEVELS, type QualityLevel } from "./engine/limits";
 
 type ThemeId = "coral" | "paper" | "sun" | "night";
 type Locale = "ar" | "en";
-type QualityLevel = "weak" | "medium" | "strong";
 type Route =
   | { kind: "projects" }
   | { kind: "new" }
+  | { kind: "docs" }
   | { kind: "design"; id: string }
   | { kind: "not-found" };
 
@@ -32,7 +33,7 @@ interface DeviceAssessment {
 }
 
 const themeIds: ThemeId[] = ["coral", "paper", "sun", "night"];
-const qualityLevels: QualityLevel[] = ["weak", "medium", "strong"];
+const qualityLevels: readonly QualityLevel[] = QUALITY_LEVELS;
 const projectStorageKey = "nexora-projects";
 const themeNames: Record<Locale, Record<ThemeId, string>> = {
   ar: { coral: "مرجان", paper: "ورق مزاج", sun: "شمس", night: "ليل" },
@@ -42,11 +43,7 @@ const qualityNames: Record<Locale, Record<QualityLevel, string>> = {
   ar: { weak: "ضعيف", medium: "متوسط", strong: "قوي" },
   en: { weak: "Low", medium: "Medium", strong: "High" },
 };
-const qualityLimits: Record<QualityLevel, { objectTriangles: number; sceneTriangles: number; imageSize: number }> = {
-  weak: { objectTriangles: 10_000, sceneTriangles: 50_000, imageSize: 1024 },
-  medium: { objectTriangles: 50_000, sceneTriangles: 250_000, imageSize: 2048 },
-  strong: { objectTriangles: 200_000, sceneTriangles: 1_000_000, imageSize: 4096 },
-};
+const qualityLimits = LEVEL_LIMITS;
 
 const copy = {
   ar: {
@@ -131,6 +128,16 @@ const copy = {
     drawCalls: "نداءات الرسم",
     renderTime: "زمن الرسم",
     resolution: "دقة الرسم",
+    commandDocsLink: "توثيق الأوامر",
+    commandDocsTitle: "توثيق محرك الأوامر",
+    commandDocsIntro: "مخططات JSON Schema والأمثلة مولدة مباشرةً من مخططات التحقق المستخدمة في المحرك.",
+    commandEngineStage: "المرحلة 5 · محرك الأوامر",
+    commandDocsLoading: "جارٍ تحميل مخططات الأوامر…",
+    commandDocsLoadFailed: "تعذر تحميل مخططات الأوامر.",
+    commandSchema: "مخطط JSON Schema",
+    commandExample: "مثال JSON",
+    environmentTitle: "بيئة التنفيذ",
+    environmentDescription: "تعيد الدالة المستوى والحدود والعدادات والأوامر المتاحة ووضع التشغيل المحلي أو الضيف أو MCP.",
     viewportLaterTitle: "مساحة التصميم جاهزة",
     viewportLaterDescription: "العارض ثلاثي الأبعاد غير متاح على هذا الجهاز.",
     viewportLabel: "عارض التصميم ثلاثي الأبعاد باستخدام WebGL 2",
@@ -230,6 +237,16 @@ const copy = {
     drawCalls: "Draw calls",
     renderTime: "Render time",
     resolution: "Render resolution",
+    commandDocsLink: "Command docs",
+    commandDocsTitle: "Command engine documentation",
+    commandDocsIntro: "JSON Schemas and examples are generated directly from the validation schemas used by the engine.",
+    commandEngineStage: "Stage 5 · Command engine",
+    commandDocsLoading: "Loading command schemas…",
+    commandDocsLoadFailed: "Command schemas could not be loaded.",
+    commandSchema: "JSON Schema",
+    commandExample: "JSON example",
+    environmentTitle: "Execution environment",
+    environmentDescription: "Returns the level, limits, counters, available commands, and local, guest, or MCP mode.",
     viewportLaterTitle: "Design space is ready",
     viewportLaterDescription: "The 3D viewer is unavailable on this device.",
     viewportLabel: "3D design viewer using WebGL 2",
@@ -311,6 +328,48 @@ function disposeLoadedDesignViewport(): void {
   } else if (viewportModulePromise) {
     void viewportModulePromise.then((module) => module.disposeDesignViewport()).catch(() => undefined);
   }
+}
+
+let commandDocumentationModule: typeof import("./engine/documentation") | null = null;
+let commandDocumentationPromise: Promise<typeof import("./engine/documentation")> | null = null;
+
+function loadCommandDocumentation(): Promise<typeof import("./engine/documentation")> {
+  if (commandDocumentationModule) return Promise.resolve(commandDocumentationModule);
+  if (!commandDocumentationPromise) {
+    commandDocumentationPromise = import("./engine/documentation").then((module) => {
+      commandDocumentationModule = module;
+      return module;
+    });
+  }
+  return commandDocumentationPromise;
+}
+
+function mountCommandDocumentation(): void {
+  void loadCommandDocumentation().then((module) => {
+    if (getRoute().kind !== "docs") return;
+    const list = app?.querySelector<HTMLElement>("#command-docs-list");
+    if (!list) return;
+    const schemaLabel = t("commandSchema");
+    const exampleLabel = t("commandExample");
+    list.innerHTML = module.getCommandDocumentation().map((definition) => `
+      <article class="command-doc-card" data-command-doc="${escapeHtml(definition.name)}">
+        <header><h2>${escapeHtml(definition.name)}</h2><p>${escapeHtml(definition.description[activeLocale])}</p></header>
+        <details><summary>${schemaLabel}</summary><pre class="command-doc-code">${escapeHtml(JSON.stringify(definition.schema, null, 2))}</pre></details>
+        <details><summary>${exampleLabel}</summary><pre class="command-doc-code">${escapeHtml(JSON.stringify(definition.example, null, 2))}</pre></details>
+      </article>`).join("");
+    const environmentDocs = module.getEnvironmentFunctionDocumentation();
+    const signature = app?.querySelector<HTMLElement>("[data-environment-signature]");
+    const modes = app?.querySelector<HTMLElement>("[data-environment-modes]");
+    if (signature) signature.textContent = environmentDocs.signature;
+    if (modes) modes.textContent = environmentDocs.modes.join(" · ");
+    const loading = app?.querySelector<HTMLElement>("#command-docs-loading");
+    if (loading) loading.hidden = true;
+  }).catch(() => {
+    const loading = app?.querySelector<HTMLElement>("#command-docs-loading");
+    const error = app?.querySelector<HTMLElement>("#command-docs-error");
+    if (loading) loading.hidden = true;
+    if (error) error.hidden = false;
+  });
 }
 window.history.scrollRestoration = "manual";
 
@@ -567,6 +626,7 @@ function getRoute(): Route {
   const hash = window.location.hash.replace(/^#/, "");
   if (!hash || hash === "/" || hash === "/projects") return { kind: "projects" };
   if (hash === "/new") return { kind: "new" };
+  if (hash === "/docs") return { kind: "docs" };
   const designMatch = hash.match(/^\/design\/([^/]+)$/);
   if (designMatch?.[1]) {
     try {
@@ -607,6 +667,7 @@ function getProject(id: string): Project | undefined {
 function getRouteTitle(route: Route): string {
   if (route.kind === "projects") return t("projects");
   if (route.kind === "new") return t("newProject");
+  if (route.kind === "docs") return t("commandDocsTitle");
   if (route.kind === "design") return getProject(route.id)?.name ?? t("design");
   return t("notFound");
 }
@@ -662,10 +723,23 @@ function renderProjectsScreen(): string {
       <section class="page-heading">
         <div class="page-heading-copy"><p class="eyebrow">NEXORA 3D · ${t("savedOnDevice")}</p><h1>${t("projects")}</h1><p class="page-description">${t("projectsIntro")}</p></div>
       </section>
+      <div class="command-docs-link-row"><a class="button-secondary" href="#/docs">${t("commandDocsLink")}</a></div>
       <div class="list-heading"><span>${projectCount}</span><span>${t("localStorageNote")}</span></div>
       ${content}
       ${projects.length > 0 ? `<a class="project-fab" href="#/new" aria-label="${t("newProjectShort")}" title="${t("newProjectShort")}">${icons.plus}</a>` : ""}
       ${storageWarning ? `<p class="storage-warning" role="status">${activeLocale === "ar" ? "تعذر حفظ التغيير في مساحة تخزين المتصفح." : "The browser could not save this change to local storage."}</p>` : ""}
+    </main>`;
+}
+
+function renderCommandDocumentationScreen(): string {
+  return `
+    <main class="screen screen-command-docs">
+      <a class="back-link" href="#/projects">${icons.arrow}<span>${t("backToProjects")}</span></a>
+      <section class="page-heading"><div class="page-heading-copy"><p class="eyebrow">NEXORA 3D · ${t("commandEngineStage")}</p><h1 class="command-docs-title">${t("commandDocsTitle")}</h1><p class="page-description">${t("commandDocsIntro")}</p></div></section>
+      <section class="command-environment" aria-labelledby="environment-heading"><h2 id="environment-heading">${t("environmentTitle")}</h2><p>${t("environmentDescription")}</p><code data-environment-signature>get_environment(engineOrScene, mode = "local")</code><p class="command-environment-modes"><span>${activeLocale === "ar" ? "الأوضاع" : "Modes"}:</span> <span data-environment-modes>local · guest · mcp</span></p></section>
+      <p id="command-docs-loading" class="command-docs-status" role="status">${t("commandDocsLoading")}</p>
+      <p id="command-docs-error" class="command-docs-status" role="alert" hidden>${t("commandDocsLoadFailed")}</p>
+      <div id="command-docs-list" class="command-docs-list"></div>
     </main>`;
 }
 
@@ -890,6 +964,8 @@ function render(force = false): void {
     screen = renderProjectsScreen();
   } else if (route.kind === "new") {
     screen = renderNewProjectScreen();
+  } else if (route.kind === "docs") {
+    screen = renderCommandDocumentationScreen();
   } else if (route.kind === "design") {
     const project = getProject(route.id);
     screen = project ? renderDesignScreen(project) : renderMissingProjectScreen(route);
@@ -917,6 +993,7 @@ function render(force = false): void {
   if (projectNameInput) projectNameInput.value = draftProjectName;
   const viewportHost = appRoot.querySelector<HTMLElement>(".viewport-host");
   if (shouldMountViewport && viewportHost) mountCurrentDesignViewport();
+  if (route.kind === "docs") mountCommandDocumentation();
 }
 
 function setProjectNameError(input: HTMLInputElement, error: "required" | "tooLong" | null): void {

@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import { CommandEngine, get_environment, validateImageSize } from "./engine";
+import { checkObjectTriangleBudget, checkSceneTriangleBudget, PRIMITIVE_TRIANGLES } from "./limits";
+import { getCommandDocumentation } from "./documentation";
+
+function fixedIds(): () => string {
+  let next = 1;
+  return () => `test-${next++}`;
+}
+
+function addCube(id = "cube-1") {
+  return { command: "add_primitive", primitive: "cube", id } as const;
+}
+
+function defaultTransform() {
+  return { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
+}
+
+function defaultMaterial() {
+  return { color: "#7C6FF5", metalness: 0, roughness: 0.5 };
+}
+
+describe("CommandEngine", () => {
+  it("adds supported primitives with stable ids and a summary after each command", () => {
+    const engine = new CommandEngine("weak", { idFactory: fixedIds() });
+    const result = engine.execute({ command: "add_primitive", primitive: "sphere", id: "sphere-stable" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.summary).toMatchObject({ objectCount: 1, sceneTriangles: PRIMITIVE_TRIANGLES.sphere, level: "weak" });
+    expect(result.steps[0]?.summary.objectCount).toBe(1);
+    expect(result.scene.objects[0]?.id).toBe("sphere-stable");
+    const changed = engine.execute({ command: "set_transform", id: "sphere-stable", transform: { position: [1, 2, 3], rotation: [0, 90, 0], scale: [2, 2, 2] } });
+    expect(changed.ok && changed.scene.objects[0]?.id).toBe("sphere-stable");
+  });
+
+  it("supports all six primitive types with their declared triangle counts", () => {
+    const engine = new CommandEngine("medium", { idFactory: fixedIds() });
+    const primitives = ["cube", "sphere", "cylinder", "cone", "plane", "torus"] as const;
+    const result = engine.execute({ command: "batch", commands: primitives.map((primitive, index) => ({ command: "add_primitive", primitive, id: `shape-${index}` })) });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.summary.objectCount).toBe(6);
+    expect(result.summary.sceneTriangles).toBe(Object.values(PRIMITIVE_TRIANGLES).reduce((sum, count) => sum + count, 0));
+  });
+
+  it("sets transform and complete PBR material, then renames the object", () => {
+    const engine = new CommandEngine("weak", { idFactory: fixedIds() });
+    expect(engine.execute(addCube()).ok).toBe(true);
+    const transform = { position: [1, -2, 3], rotation: [10, 20, 30], scale: [1.5, 1.5, 1.5] };
+    expect(engine.execute({ command: "set_transform", id: "cube-1", transform }).ok).toBe(true);
+    expect(engine.execute({ command: "set_material", id: "cube-1", material: { color: "#123ABC", metalness: 0.7, roughness: 0.2 } }).ok).toBe(true);
+    expect(engine.execute({ command: "rename", id: "cube-1", name: "  Blue cube  " }).ok).toBe(true);
+    expect(engine.getScene().objects[0]).toMatchObject({ name: "Blue cube", transform, material: { color: "#123ABC", metalness: 0.7, roughness: 0.2 } });
+  });
+
+  it("duplicates with a fresh id and deletes without changing the source object", () => {
+    const engine = new CommandEngine("weak", { idFactory: fixedIds() });
+    expect(engine.execute(addCube()).ok).toBe(true);
+    const duplicate = engine.execute({ command: "duplicate", id: "cube-1", new_id: "cube-copy" });
+    expect(duplicate.ok && duplicate.scene.objects).toHaveLength(2);
+    expect(engine.getScene().objects[1]).toMatchObject({ id: "cube-copy", name: "Cube copy", primitive: "cube" });
+    expect(engine.execute({ command: "delete", id: "cube-copy" }).summary.objectCount).toBe(1);
+    expect(engine.getScene().objects[0]?.id).toBe("cube-1");
+  });
+
+  it("rejects unknown commands, unknown fields, malformed transforms, and invalid PBR values", () => {
+    const engine = new CommandEngine("weak");
+    const unknown = engine.execute({ command: "merge_mesh" });
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) expect(unknown.error.message).toContain("Allowed commands");
+    const extra = engine.execute({ ...addCube(), unexpected: true });
+    expect(extra.ok).toBe(false);
+    if (!extra.ok) expect(extra.error.message).toContain("unexpected");
+    const bad = engine.execute({ command: "add_primitive", primitive: "pyramid" });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error.message).toContain("cube, sphere, cylinder, cone, plane, torus");
+    const invalidMaterial = engine.execute({ command: "set_material", id: "missing", material: { color: "red", metalness: 2, roughness: -1 } });
+    expect(invalidMaterial.ok).toBe(false);
+    if (!invalidMaterial.ok) expect(invalidMaterial.error.message).toMatch(/material\.(color|metalness|roughness)/);
+  });
+
+  it("enforces per-object, scene, and image budgets with current and allowed values", () => {
+    const objectCheck = checkObjectTriangleBudget(10_001, "weak");
+    expect(objectCheck.ok).toBe(false);
+    if (!objectCheck.ok) expect(objectCheck.failure).toMatchObject({ code: "OBJECT_TRIANGLE_LIMIT", allowed: 10_000, current: 0, attempted: 10_001 });
+    const sceneCheck = checkSceneTriangleBudget(49_920, 960, "weak");
+    expect(sceneCheck.ok).toBe(false);
+    if (!sceneCheck.ok) expect(sceneCheck.failure).toMatchObject({ code: "SCENE_TRIANGLE_LIMIT", allowed: 50_000, current: 49_920, attempted: 50_880 });
+    expect(validateImageSize(1_024, 512, "weak").ok).toBe(true);
+    const imageCheck = validateImageSize(1_025, 512, "weak");
+    expect(imageCheck.ok).toBe(false);
+    if (!imageCheck.ok) expect(imageCheck.failure).toMatchObject({ code: "IMAGE_SIZE_LIMIT", allowed: 1_024, attempted: 1_025 });
+  });
+
+  it("rolls an over-limit batch back atomically and reports the allowed/current scene totals", () => {
+    const engine = new CommandEngine("weak", { idFactory: fixedIds() });
+    const result = engine.execute({
+      command: "batch",
+      commands: Array.from({ length: 53 }, (_, index) => ({ command: "add_primitive", primitive: "sphere", id: `sphere-${index}` })),
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatchObject({ code: "SCENE_TRIANGLE_LIMIT", allowed: 50_000, current: 49_920, attempted: 50_880 });
+    expect(engine.getSummary()).toMatchObject({ objectCount: 0, sceneTriangles: 0 });
+  });
+
+  it("rolls back a semantically invalid batch and returns no partial command results", () => {
+    const engine = new CommandEngine("weak", { idFactory: fixedIds() });
+    const result = engine.execute({ command: "batch", commands: [addCube("temporary"), { command: "delete", id: "missing" }] });
+    expect(result.ok).toBe(false);
+    expect(result.steps).toEqual([]);
+    expect(engine.getScene().objects).toEqual([]);
+  });
+
+  it("undoes and redoes single commands and whole batches", () => {
+    const engine = new CommandEngine("weak", { idFactory: fixedIds() });
+    expect(engine.execute({ command: "batch", commands: [addCube("a"), addCube("b")] }).summary.objectCount).toBe(2);
+    expect(engine.undo().summary.objectCount).toBe(0);
+    expect(engine.redo().summary.objectCount).toBe(2);
+    expect(engine.execute({ command: "rename", id: "a", name: "Renamed" }).summary.objects[0]?.name).toBe("Renamed");
+    expect(engine.undo().summary.objects[0]?.name).toBe("Cube");
+    expect(engine.redo().summary.objects[0]?.name).toBe("Renamed");
+  });
+
+  it("reports level, limits, counters, commands, and local/guest/mcp modes", () => {
+    const engine = new CommandEngine("medium", { idFactory: fixedIds() });
+    expect(engine.execute(addCube()).ok).toBe(true);
+    const environment = get_environment(engine, "mcp");
+    expect(environment).toMatchObject({
+      mode: "mcp",
+      level: "medium",
+      limits: { objectTriangles: 50_000, sceneTriangles: 250_000, imageSize: 2_048 },
+      counters: { objectCount: 1, sceneTriangles: 12, imageCount: 0, byPrimitive: { cube: 1 } },
+    });
+    expect(environment.availableCommands).toContain("batch");
+    expect(engine.getEnvironment("guest").mode).toBe("guest");
+  });
+
+  it("generates strict JSON Schema directly from the validated command schemas", () => {
+    const docs = getCommandDocumentation();
+    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "batch"]);
+    const addSchema = docs[0]?.schema;
+    expect(addSchema?.type).toBe("object");
+    expect(addSchema?.additionalProperties).toBe(false);
+    expect(addSchema?.properties).toHaveProperty("primitive");
+  });
+
+  it("rejects invalid persisted states and accepts a valid scene document", () => {
+    const scene = { level: "weak", objects: [{ id: "persisted", primitive: "cube", name: "Persisted", transform: defaultTransform(), material: defaultMaterial() }] };
+    const restored = CommandEngine.fromState(scene, { idFactory: fixedIds() });
+    expect(restored.getSummary()).toMatchObject({ objectCount: 1, sceneTriangles: 12 });
+    expect(() => CommandEngine.fromState({ level: "unknown", objects: [] })).toThrow("Invalid scene state");
+  });
+});

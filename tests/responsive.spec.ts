@@ -42,7 +42,7 @@ async function expectNoHorizontalPageOverflow(page: Page) {
 
 async function expectContainedLayout(page: Page) {
   const issues = await page.evaluate(() => {
-    const selector = ".topbar, .screen, .screen-design, .design-workspace, .design-viewport, .design-inspector, .project-form, .settings-panel";
+    const selector = ".topbar, .screen, .screen-design, .screen-command-docs, .command-doc-card, .command-environment, .design-workspace, .design-viewport, .design-inspector, .project-form, .settings-panel";
     return Array.from(document.querySelectorAll<HTMLElement>(selector))
       .filter((element) => {
         const style = getComputedStyle(element);
@@ -108,6 +108,13 @@ for (const viewport of viewports) {
           await page.goto("/");
           await expect(page.locator("html")).toHaveAttribute("lang", locale);
           await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+          await expectNoHorizontalPageOverflow(page);
+          await expectContainedLayout(page);
+
+          await page.goto("/#/docs");
+          await expect(page.locator(".screen-command-docs")).toBeVisible();
+          await expect(page.locator(".command-doc-card")).toHaveCount(7);
+          await expect(page.locator(".command-docs-title")).toHaveText(locale === "ar" ? "توثيق محرك الأوامر" : "Command engine documentation");
           await expectNoHorizontalPageOverflow(page);
           await expectContainedLayout(page);
 
