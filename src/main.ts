@@ -1,4 +1,5 @@
 import "./styles.css";
+import { getViewportMetrics } from "./renderer-metrics";
 
 type ThemeId = "coral" | "paper" | "sun" | "night";
 type Locale = "ar" | "en";
@@ -125,9 +126,15 @@ const copy = {
     contributing: "دليل المساهمة",
     design: "التصميم",
     triangleCounter: "المثلثات في المشهد",
+    performance: "أداء العارض",
+    fps: "إطارات/ث",
+    drawCalls: "نداءات الرسم",
+    renderTime: "زمن الرسم",
+    resolution: "دقة الرسم",
     viewportLaterTitle: "مساحة التصميم جاهزة",
-    viewportLaterDescription: "عارض المجسمات ثلاثي الأبعاد سيضاف في المرحلة الرابعة. لم يتم تحميل محرك 3D في هذه المرحلة.",
-    viewportLabel: "مساحة عرض التصميم — عنصر نائب",
+    viewportLaterDescription: "العارض ثلاثي الأبعاد غير متاح على هذا الجهاز.",
+    viewportLabel: "عارض التصميم ثلاثي الأبعاد باستخدام WebGL 2",
+    stageFour: "المرحلة 4 · عارض WebGL2",
     stageThree: "المرحلة 3 · الشاشات والإعدادات",
     emptyScene: "المشهد فارغ حاليًا",
     currentLevel: "مستوى المشروع",
@@ -218,9 +225,15 @@ const copy = {
     contributing: "Contribution guide",
     design: "Design",
     triangleCounter: "Scene triangles",
+    performance: "Viewer performance",
+    fps: "FPS",
+    drawCalls: "Draw calls",
+    renderTime: "Render time",
+    resolution: "Render resolution",
     viewportLaterTitle: "Design space is ready",
-    viewportLaterDescription: "The 3D model viewer is planned for stage 4. No 3D engine is loaded in this stage.",
-    viewportLabel: "Design viewport — placeholder",
+    viewportLaterDescription: "The 3D viewer is unavailable on this device.",
+    viewportLabel: "3D design viewer using WebGL 2",
+    stageFour: "Stage 4 · WebGL2 viewer",
     stageThree: "Stage 3 · Screens & settings",
     emptyScene: "The scene is currently empty",
     currentLevel: "Project level",
@@ -256,7 +269,48 @@ const icons = {
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
-  throw new Error("The application root element is missing.");
+  throw new Error("The application root is missing.");
+}
+let viewportModule: typeof import("./renderer") | null = null;
+let viewportModulePromise: Promise<typeof import("./renderer")> | null = null;
+
+function loadViewportModule(): Promise<typeof import("./renderer")> {
+  if (viewportModule) return Promise.resolve(viewportModule);
+  if (!viewportModulePromise) {
+    viewportModulePromise = import("./renderer").then((module) => {
+      viewportModule = module;
+      return module;
+    });
+  }
+  return viewportModulePromise;
+}
+
+function mountCurrentDesignViewport(): void {
+  void loadViewportModule().then((module) => {
+    const route = getRoute();
+    if (route.kind !== "design" || !getProject(route.id)) {
+      module.disposeDesignViewport();
+      return;
+    }
+    const host = app?.querySelector<HTMLElement>(".viewport-host");
+    if (host) module.mountDesignViewport(host);
+  }).catch(() => {
+    const status = app?.querySelector<HTMLElement>(".viewport-status");
+    if (status) {
+      status.textContent = document.documentElement.lang === "en"
+        ? "The 3D viewer could not be loaded."
+        : "تعذر تحميل العارض ثلاثي الأبعاد.";
+      status.hidden = false;
+    }
+  });
+}
+
+function disposeLoadedDesignViewport(): void {
+  if (viewportModule) {
+    viewportModule.disposeDesignViewport();
+  } else if (viewportModulePromise) {
+    void viewportModulePromise.then((module) => module.disposeDesignViewport()).catch(() => undefined);
+  }
 }
 window.history.scrollRestoration = "manual";
 
@@ -675,6 +729,7 @@ function renderNewProjectScreen(): string {
 
 function renderDesignScreen(project: Project): string {
   const limits = qualityLimits[project.level];
+  const viewportMetrics = getViewportMetrics();
   const sceneContent = `<div class="inspector-empty"><div class="inspector-empty-mark" aria-hidden="true">${icons.polyhedron}</div><p>${t("emptyScene")}</p></div>`;
   const propertiesContent = `<div class="inspector-properties"><p class="eyebrow">${t("levelDetails")}</p>${levelBadge(project.level)}${levelInfo(project.level)}</div>`;
   const inspectorContent = activeInspectorTab === "scene"
@@ -683,12 +738,13 @@ function renderDesignScreen(project: Project): string {
   return `
     <main class="screen screen-design">
       <section class="design-heading">
-        <div class="design-title-row">${levelBadge(project.level)}<span class="triangle-counter" aria-label="${t("triangleCounter")}"><strong>${numberFormat(0)}</strong><span>/ ${numberFormat(limits.sceneTriangles)}</span></span></div>
+        <div class="design-title-row">${levelBadge(project.level)}<span class="triangle-counter" aria-label="${t("triangleCounter")}"><strong data-render-stat="triangles">${numberFormat(viewportMetrics.triangles)}</strong><span>/ ${numberFormat(limits.sceneTriangles)}</span></span></div>
       </section>
       <div class="design-workspace">
         <section class="design-viewport" aria-label="${t("viewportLabel")}">
           <div class="viewport-center">
-            <div class="viewport-message"><div class="viewport-cube" aria-hidden="true">${icons.polyhedron}</div><p class="eyebrow">${t("stageThree")}</p><h2>${t("viewportLaterTitle")}</h2><p>${t("viewportLaterDescription")}</p></div>
+            <div class="viewport-host" aria-label="${t("viewportLabel")}"></div>
+            <p class="viewport-status" role="status" aria-live="polite" hidden></p>
             <div class="design-toolbar" aria-hidden="true"><span>${icons.toolSelect}</span><span>${icons.toolMove}</span><span>${icons.toolRotate}</span><span>${icons.toolScale}</span></div>
           </div>
         </section>
@@ -721,6 +777,7 @@ function renderSettingsPanel(route: Route): string {
   if (!settingsOpen) return "";
   const selectedProject = route.kind === "design" ? getProject(route.id) : undefined;
   const selectedLevel = selectedProject?.level ?? null;
+  const viewportMetrics = getViewportMetrics();
   return `
     <div class="settings-backdrop" id="settings-backdrop">
       <section class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-heading">
@@ -730,6 +787,7 @@ function renderSettingsPanel(route: Route): string {
           <section class="settings-section" aria-labelledby="theme-heading"><h3 id="theme-heading">${t("theme")}</h3><div class="theme-options" role="group" aria-label="${t("theme")}">${themeIds.map((theme) => `<button class="theme-option ${activeTheme === theme ? "is-active" : ""}" type="button" data-action="set-theme" data-theme="${theme}" aria-pressed="${activeTheme === theme}"><span class="theme-swatch swatch-${theme}" aria-hidden="true"></span><span>${themeNames[activeLocale][theme]}</span>${activeTheme === theme ? `<span class="theme-check">${icons.check}</span>` : ""}</button>`).join("")}</div></section>
           <section class="settings-section" aria-labelledby="language-heading"><h3 id="language-heading">${t("language")}</h3><div class="segmented-options" role="group" aria-label="${t("language")}"><button type="button" data-action="set-locale" data-locale="ar" aria-pressed="${activeLocale === "ar"}">${t("arabic")}</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="${activeLocale === "en"}">${t("english")}</button></div></section>
           ${renderInstallSection()}
+          <section class="settings-section performance-section" aria-labelledby="performance-heading"><h3 id="performance-heading">${t("performance")}</h3><dl class="performance-list"><div><dt>${t("fps")}</dt><dd data-render-stat="fps">${numberFormat(viewportMetrics.fps)}</dd></div><div><dt>${t("triangleCounter")}</dt><dd data-render-stat="triangles">${numberFormat(viewportMetrics.triangles)}</dd></div><div><dt>${t("drawCalls")}</dt><dd data-render-stat="draw-calls">${numberFormat(viewportMetrics.drawCalls)}</dd></div><div><dt>${t("renderTime")}</dt><dd><span data-render-stat="render-ms">${viewportMetrics.renderMs.toFixed(1)}</span> ms</dd></div><div><dt>${t("resolution")}</dt><dd data-render-stat="resolution">${viewportMetrics.width > 0 ? `${numberFormat(viewportMetrics.width)} × ${numberFormat(viewportMetrics.height)}` : "—"}</dd></div></dl></section>
           <section class="settings-section" aria-labelledby="level-heading"><h3 id="level-heading">${t("levelDetails")}</h3>${selectedLevel ? `<div class="readonly-level-heading">${levelBadge(selectedLevel)}</div>${levelInfo(selectedLevel)}` : `<p class="settings-note">${t("chooseLevelFirst")}</p>`}</section>
           <section class="settings-section license-section" aria-labelledby="license-heading"><h3 id="license-heading">${t("licenseLinks")}</h3><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/LICENSE" target="_blank" rel="noreferrer">${t("license")}</a><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">${t("contributing")}</a></section>
           <footer class="settings-version"><button type="button" data-action="version-tap" aria-label="${t("debugVersion")}">${t("debugVersion")}</button><span class="build-id">${t("buildLabel")} ${escapeHtml(__BUILD_COMMIT__)} · ${escapeHtml(__BUILD_DATE__)}</span></footer>
@@ -820,6 +878,8 @@ function render(force = false): void {
   const appRoot = app;
   if (!appRoot) return;
   const route = getRoute();
+  const shouldMountViewport = route.kind === "design" && getProject(route.id) !== undefined;
+  if (!shouldMountViewport) disposeLoadedDesignViewport();
   document.documentElement.dataset.theme = activeTheme;
   document.documentElement.lang = activeLocale;
   document.documentElement.dir = activeLocale === "ar" ? "rtl" : "ltr";
@@ -855,6 +915,8 @@ function render(force = false): void {
     </div>`;
   const projectNameInput = appRoot.querySelector<HTMLInputElement>("#project-name");
   if (projectNameInput) projectNameInput.value = draftProjectName;
+  const viewportHost = appRoot.querySelector<HTMLElement>(".viewport-host");
+  if (shouldMountViewport && viewportHost) mountCurrentDesignViewport();
 }
 
 function setProjectNameError(input: HTMLInputElement, error: "required" | "tooLong" | null): void {

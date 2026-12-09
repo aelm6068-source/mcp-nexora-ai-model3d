@@ -32,10 +32,25 @@
 
 **مراجع رسمية وقرارات:** [معايير تثبيت Chrome](https://web.dev/articles/install-criteria) تشرح حقول manifest والأهلية، و[تنبيه Chrome بشأن تدقيق Lighthouse](https://developer.chrome.com/docs/lighthouse/pwa/installable-manifest) يوضح تقادم تدقيق PWA. تشرح [نافذة التثبيت](https://web.dev/learn/pwa/installation-prompt) حفظ `beforeinstallprompt` واستدعاءه من اختيار المستخدم، وتشرح [دورة Service Worker](https://web.dev/learn/pwa/service-workers) تحديث العامل وانتظاره، وتعرض [Apple خطوات الإضافة من Safari](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios). يحدد [W3C Web App Manifest](https://www.w3.org/TR/appmanifest/) الحقول وأغراض الأيقونات ومنها `maskable`. وُلد ملف العامل من قائمة أصول البناء عبر [Vite Plugin API](https://vite.dev/guide/api-plugin). ووفق [MDN `Cache.match()`](https://developer.mozilla.org/en-US/docs/Web/API/Cache/match)، يتجاوز `ignoreVary: true` مطابقة ترويسة `Vary` عند استرجاع المورد المخزن إذا طابق عنوانه.
 
+## المرحلة C — العارض ثلاثي الأبعاد (`stage-4`)
+
+**الحالة:** اجتازت القبول المحلي. أُضيف Three.js `0.187.0` وتعريفاته `@types/three@0.187.0` بإصدارات دقيقة. العارض WebGL2 فقط؛ يطلب MSAA عند إنشاء السياق، ويستخدم FXAA مع EffectComposer عند غياب MSAA. العارض مُحمّل ديناميكيًا عند فتح التصميم لتبقى حزمة شاشة المشاريع الأولية خفيفة.
+
+تضيف شاشة التصميم شبكة أرضية وإضاءة بسيطة بلا ظلال آنية، وكاميرا OrbitControls باللمس والماوس والعجلة. يرسم عند الحاجة فقط، ويعيد استخدام عنصر canvas والـrenderer عبر فتح الإعدادات وتغيير اللغة والثيم. الدقة الداخلية محدودة إلى 1280×720 أفقيًا أو 720×1280 عموديًا، وpixel ratio لا يتجاوز 1.5 في وضع الهاتف. تظهر في الإعدادات مقاييس فعلية لـFPS والمثلثات ونداءات الرسم وزمن الرسم والدقة، مع عداد مثلثات مرتبط بحد المشروع. أضيفت رسائل WebGL2 غير المدعوم وفقد/استعادة السياق.
+
+**التحقق:** نجح `npm run typecheck` و`npm run build`، واختبارات Playwright الـ47 (مصفوفة 40 حالة للمقاسات الخمسة × اللغتين × الثيمات الأربعة، واختبار IME، وستة اختبارات للعارض: MSAA/FXAA، حدود الدقة، إعادة استخدام canvas، WebGL2 غير المدعوم، فقد السياق، وCPU throttling)، واختبارات PWA الثلاثة (3/3). في محاكاة CDP عند 4× سُجّل زمن رسم 1.1ms، ونداء رسم واحد، و0 مثلث للمشهد الفارغ، ودقة داخلية 567×820 عند ratio 1.5؛ زمن تفاعل Playwright الكلي 656ms. هذه محاكاة Chromium وليست قياسًا على جهاز Redmi 14C فعلي.
+
+**قرارات ومراجع:** لا يوجد loop مستمر أو ظلال لحظية؛ القياس يعتمد `renderer.info`، وFPS يُحسب من الرسم الفعلي ثم يعود إلى صفر عند السكون. اختُبر مسار FXAA بمحاكاة غياب MSAA، كما اختُبر مسار WebGL2 غير المتاح. مراجع Three.js الرسمية: [WebGLRenderer](https://threejs.org/docs/pages/WebGLRenderer.html) لخصائص السياق والدقة والإحصاءات وفقد السياق، و[OrbitControls](https://threejs.org/docs/pages/OrbitControls.html) لإيماءات الإصبع الواحد والإصبعين والماوس، و[FXAAShader](https://threejs.org/docs/pages/module-FXAAShader.html) و[EffectComposer](https://threejs.org/docs/pages/EffectComposer.html) للبديل الاحتياطي؛ كذلك [MDN حدث فقد السياق](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/webglcontextlost_event)، و[CDP CPU throttling](https://chromedevtools.github.io/devtools-protocol/tot/Emulation/#method-setCPUThrottlingRate)، و[Three.js على npm](https://www.npmjs.com/package/three).
+
+**ملاحظة معروفة:** يظهر تحذير build لحجم chunk العارض المنفصل (575.11KB غير مضغوط، 142.53KB gzip)؛ لا يُحمّل إلا داخل شاشة التصميم. لا توجد نتيجة اختبار على هاتف Android فعلي.
+
+**الالتزام والوسم:** سيُدرجان بعد دفع commit قبول المرحلة.
+
+**النشر:** محاولة النشر الوحيدة للمرحلة C مؤجلة إلى ما بعد دفع commit والوسم. تظل محاولة النشر النهائية الإضافية محفوظة لنهاية الطابور بسبب فشل اتصال نشر B.
+
 ## المراحل التالية
 
-- المرحلة C (`stage-4`): قيد الانتظار.
-- المرحلة D (`stage-5`): قيد الانتظار.
-- المرحلة E (`stage-5b`): قيد الانتظار.
+- المرحلة D (`stage-5`): لم تبدأ؛ تبدأ بعد اكتمال نشر/توثيق C.
+- المرحلة E (`stage-5b`): بانتظار اجتياز D.
 
 لا يبدأ MCP أو Cloudflare Workers أو تسجيل Google.
