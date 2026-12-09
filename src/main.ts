@@ -97,6 +97,13 @@ const copy = {
     lockZoom: "قفل تكبير الصفحة باللمس",
     unlockZoom: "السماح بتكبير الصفحة باللمس",
     lockDescription: "القفل يمنع التكبير باللمس في المتصفح قدر الإمكان. خيار Force enable zoom في Chrome يتجاوز القفل؛ تقدر تغيّره هنا أو من الشريط العلوي.",
+    debugVersion: "الإصدار 0.1.0",
+    debugTitle: "تشخيص عرض الهاتف",
+    debugCopy: "نسخ التقرير",
+    debugCopied: "تم نسخ التقرير",
+    debugCopyFailed: "تعذر النسخ؛ حدد النص يدويًا",
+    debugClose: "إغلاق التشخيص",
+    debugNoOverflow: "لا توجد عناصر متجاوزة.",
     levelDetails: "حدود المستوى (للقراءة فقط)",
     chooseLevelFirst: "تظهر حدود المشروع هنا بعد اختياره أو إنشائه.",
     objectTriangles: "حد المثلثات لكل مجسم",
@@ -177,6 +184,13 @@ const copy = {
     lockZoom: "Lock touch zoom",
     unlockZoom: "Allow touch zoom",
     lockDescription: "The lock disables browser touch zoom where supported. Chrome's Force enable zoom setting overrides it; change the lock here or from the top bar.",
+    debugVersion: "Version 0.1.0",
+    debugTitle: "Mobile viewport diagnostics",
+    debugCopy: "Copy report",
+    debugCopied: "Report copied",
+    debugCopyFailed: "Could not copy; select the text manually",
+    debugClose: "Close diagnostics",
+    debugNoOverflow: "No overflowing elements found.",
     levelDetails: "Level limits (read-only)",
     chooseLevelFirst: "Project limits appear here after you select or create a project.",
     objectTriangles: "Triangle limit per object",
@@ -294,6 +308,9 @@ let activeLocale = readStoredValue<Locale>("nexora-locale", ["ar", "en"], "ar");
 let zoomLocked = readStoredValue<"locked" | "unlocked">("nexora-zoom-mode", ["locked", "unlocked"], "locked") === "locked";
 let projects = readProjects();
 let settingsOpen = false;
+let versionTapCount = 0;
+let debugPanelOpen = new URLSearchParams(window.location.search).get("debug") === "1";
+let debugCopyStatus: "copied" | "failed" | null = null;
 let settingsScrollY: number | null = null;
 let pendingDeleteId: string | null = null;
 let draftProjectName = "";
@@ -304,6 +321,7 @@ let activeInspectorTab: "scene" | "properties" = "scene";
 function setSettingsOpen(open: boolean): void {
   if (settingsOpen === open) return;
   settingsOpen = open;
+  if (!open) versionTapCount = 0;
 
   if (open) {
     settingsScrollY = window.scrollY;
@@ -389,7 +407,7 @@ function levelName(level: QualityLevel): string {
 }
 
 function numberFormat(value: number): string {
-  return new Intl.NumberFormat(activeLocale === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 0 }).format(value);
+  return new Intl.NumberFormat(activeLocale === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 0, numberingSystem: "latn" }).format(value);
 }
 
 function formatDate(dateValue: string): string {
@@ -398,6 +416,7 @@ function formatDate(dateValue: string): string {
   return new Intl.DateTimeFormat(activeLocale === "ar" ? "ar-EG" : "en-US", {
     dateStyle: "medium",
     timeStyle: "short",
+    numberingSystem: "latn",
   }).format(date);
 }
 
@@ -537,16 +556,14 @@ function renderDesignScreen(project: Project): string {
   return `
     <main class="screen screen-design">
       <section class="design-heading">
-        <div><p class="eyebrow">NEXORA FACET · ${t("design")}</p><h1>${escapeHtml(project.name)}</h1><div class="design-level-row"><span>${t("currentLevel")}</span>${levelBadge(project.level)}</div></div>
+        <div class="design-title-row"><h1 title="${escapeHtml(project.name)}">${escapeHtml(project.name)}</h1>${levelBadge(project.level)}<span class="triangle-counter" aria-label="${t("triangleCounter")}"><strong>${numberFormat(0)}</strong><span>/ ${numberFormat(limits.sceneTriangles)}</span></span></div>
       </section>
       <div class="design-workspace">
         <section class="design-viewport" aria-label="${t("viewportLabel")}">
-          <div class="viewport-toolbar"><span class="viewport-state"><span class="status-dot"></span>${t("emptyScene")}</span><span class="triangle-counter" aria-label="${t("triangleCounter")}"><strong>${numberFormat(0)}</strong><span>/ ${numberFormat(limits.sceneTriangles)} ${t("triangleCounter")}</span></span></div>
           <div class="viewport-center">
             <div class="viewport-message"><div class="viewport-cube" aria-hidden="true">${icons.polyhedron}</div><p class="eyebrow">${t("stageThree")}</p><h2>${t("viewportLaterTitle")}</h2><p>${t("viewportLaterDescription")}</p></div>
             <div class="design-toolbar" aria-hidden="true"><span>${icons.toolSelect}</span><span>${icons.toolMove}</span><span>${icons.toolRotate}</span><span>${icons.toolScale}</span></div>
           </div>
-          <div class="viewport-footer"><span>${t("currentLevel")}: ${levelBadge(project.level)}</span><span>${numberFormat(0)} / ${numberFormat(limits.sceneTriangles)}</span></div>
         </section>
         <aside class="design-inspector" aria-label="${t("design")}">
           <div class="inspector-grabber" aria-hidden="true"><span></span></div>
@@ -588,19 +605,87 @@ function renderSettingsPanel(route: Route): string {
           <section class="settings-section" aria-labelledby="zoom-heading"><h3 id="zoom-heading">${t("lockZoom")}</h3><button class="zoom-setting ${zoomLocked ? "is-locked" : "is-unlocked"}" type="button" data-action="toggle-zoom" aria-label="${zoomLocked ? t("unlockZoom") : t("lockZoom")}" aria-pressed="${zoomLocked}"><span class="zoom-setting-icon">${zoomLocked ? icons.lock : icons.unlock}</span><span>${zoomLocked ? t("zoomLocked") : t("zoomUnlocked")}</span></button><p class="settings-note">${t("lockDescription")}</p></section>
           <section class="settings-section" aria-labelledby="level-heading"><h3 id="level-heading">${t("levelDetails")}</h3>${selectedLevel ? `<div class="readonly-level-heading">${levelBadge(selectedLevel)}</div>${levelInfo(selectedLevel)}` : `<p class="settings-note">${t("chooseLevelFirst")}</p>`}</section>
           <section class="settings-section license-section" aria-labelledby="license-heading"><h3 id="license-heading">${t("licenseLinks")}</h3><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/LICENSE" target="_blank" rel="noreferrer">${t("license")}</a><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">${t("contributing")}</a></section>
+          <footer class="settings-version"><button type="button" data-action="version-tap" aria-label="${t("debugVersion")}">${t("debugVersion")}</button></footer>
         </div>
       </section>
     </div>`;
 }
 
-function applyZoomMode(): void {
-  const viewportMeta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
-  const defaultViewport = "width=device-width, initial-scale=1.0, viewport-fit=cover";
-  document.documentElement.classList.toggle("is-zoom-locked", zoomLocked);
-  if (viewportMeta) {
-    const nextContent = zoomLocked ? `${defaultViewport}, maximum-scale=1, user-scalable=no` : defaultViewport;
-    if (viewportMeta.content !== nextContent) viewportMeta.content = nextContent;
+function getElementSelector(element: Element): string {
+  const parts: string[] = [];
+  let current: Element | null = element;
+  while (current && current !== document.body && parts.length < 6) {
+    const tagName = current.tagName.toLowerCase();
+    const id = current.id ? `#${CSS.escape(current.id)}` : "";
+    const classes = Array.from(current.classList).slice(0, 3).map((className) => `.${CSS.escape(className)}`).join("");
+    const siblings = current.parentElement ? Array.from(current.parentElement.children).filter((sibling) => sibling.tagName === current?.tagName) : [];
+    const position = siblings.length > 1 ? `:nth-of-type(${siblings.indexOf(current) + 1})` : "";
+    parts.unshift(`${tagName}${id}${classes}${position}`);
+    if (id) break;
+    current = current.parentElement;
   }
+  return parts.join(" > ") || "body";
+}
+
+function getViewportDiagnostics(): string {
+  const visual = window.visualViewport;
+  const viewportMeta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  const offenders = Array.from(document.querySelectorAll<HTMLElement>("body *"))
+    .map((element) => ({ element, rect: element.getBoundingClientRect() }))
+    .filter(({ element, rect }) => {
+      const style = window.getComputedStyle(element);
+      return rect.width > 0 && style.display !== "none" && style.visibility !== "hidden" && (rect.right > window.innerWidth || rect.left < 0);
+    })
+    .slice(0, 5)
+    .map(({ element, rect }) => `- ${getElementSelector(element)} (left=${rect.left.toFixed(2)}, right=${rect.right.toFixed(2)})`);
+
+  return [
+    `window.innerWidth: ${window.innerWidth}`,
+    `window.innerHeight: ${window.innerHeight}`,
+    `visualViewport.width: ${visual?.width ?? "unsupported"}`,
+    `visualViewport.height: ${visual?.height ?? "unsupported"}`,
+    `visualViewport.scale: ${visual?.scale ?? "unsupported"}`,
+    `visualViewport.offsetLeft: ${visual?.offsetLeft ?? "unsupported"}`,
+    `document.documentElement.scrollWidth: ${document.documentElement.scrollWidth}`,
+    `document.documentElement.clientWidth: ${document.documentElement.clientWidth}`,
+    `devicePixelRatio: ${window.devicePixelRatio}`,
+    `screen.width: ${window.screen.width}`,
+    `screen.height: ${window.screen.height}`,
+    `meta[name=viewport].content: ${viewportMeta?.content ?? "missing"}`,
+    `zoom lock: ${zoomLocked ? "locked" : "unlocked"}`,
+    "first 5 elements beyond viewport:",
+    ...(offenders.length > 0 ? offenders : [`- ${t("debugNoOverflow")}`]),
+  ].join("\n");
+}
+
+function renderDebugPanel(): string {
+  if (!debugPanelOpen) return "";
+  const copyStatus = debugCopyStatus === "copied" ? t("debugCopied") : debugCopyStatus === "failed" ? t("debugCopyFailed") : "";
+  return `<div class="debug-panel-backdrop"><section class="debug-panel" role="dialog" aria-modal="true" aria-labelledby="debug-heading"><header class="debug-panel-heading"><h2 id="debug-heading">${t("debugTitle")}</h2><button class="icon-button" type="button" data-action="close-debug" aria-label="${t("debugClose")}">${t("close")}</button></header><pre class="debug-report" id="debug-report">${escapeHtml(getViewportDiagnostics())}</pre><div class="debug-panel-actions"><button class="button-primary" type="button" data-action="copy-debug">${t("debugCopy")}</button><span class="debug-copy-status" role="status" aria-live="polite">${copyStatus}</span></div></section></div>`;
+}
+
+async function copyDebugReport(): Promise<void> {
+  const report = getViewportDiagnostics();
+  try {
+    await navigator.clipboard.writeText(report);
+    debugCopyStatus = "copied";
+  } catch {
+    const textarea = document.createElement("textarea");
+    textarea.value = report;
+    textarea.setAttribute("readonly", "");
+    textarea.className = "debug-copy-fallback";
+    document.body.append(textarea);
+    textarea.select();
+    const copied = document.execCommand("copy");
+    textarea.remove();
+    debugCopyStatus = copied ? "copied" : "failed";
+  }
+  render();
+  focusAfterRender('[data-action="copy-debug"]');
+}
+
+function applyZoomMode(): void {
+  document.documentElement.classList.toggle("is-zoom-locked", zoomLocked);
 }
 
 function render(): void {
@@ -638,6 +723,7 @@ function render(): void {
       </header>
       ${screen}
       ${renderSettingsPanel(route)}
+      ${renderDebugPanel()}
       <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
     </div>`;
 }
@@ -665,6 +751,21 @@ app.addEventListener("click", (event: MouseEvent) => {
     setSettingsOpen(true);
     render();
     focusAfterRender('[data-action="close-settings"]');
+  } else if (action === "version-tap") {
+    versionTapCount += 1;
+    if (versionTapCount >= 5) {
+      debugPanelOpen = true;
+      debugCopyStatus = null;
+      render();
+      focusAfterRender('[data-action="copy-debug"]');
+    }
+  } else if (action === "close-debug") {
+    debugPanelOpen = false;
+    debugCopyStatus = null;
+    render();
+    focusAfterRender('[data-action="version-tap"]');
+  } else if (action === "copy-debug") {
+    void copyDebugReport();
   } else if (action === "close-settings") {
     setSettingsOpen(false);
     render();
@@ -774,6 +875,29 @@ window.addEventListener("hashchange", () => {
 });
 
 document.addEventListener("keydown", (event: KeyboardEvent) => {
+  if (debugPanelOpen && event.key === "Escape") {
+    event.preventDefault();
+    debugPanelOpen = false;
+    debugCopyStatus = null;
+    render();
+    focusAfterRender('[data-action="version-tap"]');
+    return;
+  }
+  if (debugPanelOpen && event.key === "Tab") {
+    const panel = app?.querySelector<HTMLElement>(".debug-panel");
+    const focusable = panel ? Array.from(panel.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled])')) : [];
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+    return;
+  }
   if (!settingsOpen) return;
   if (event.key === "Escape") {
     event.preventDefault();
@@ -800,5 +924,9 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
 if (!window.location.hash || window.location.hash === "#") {
   window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/projects`);
 }
+
+document.addEventListener("gesturestart", (event: Event) => {
+  if (zoomLocked) event.preventDefault();
+}, { passive: false });
 
 render();
