@@ -56,6 +56,8 @@ const copy = {
     projectName: "اسم المشروع",
     projectNamePlaceholder: "مثال: مجسم تجريبي",
     projectNameRequired: "اكتب اسمًا للمشروع قبل الإنشاء.",
+    projectNameTooLong: "اسم المشروع يجب ألا يتجاوز 60 حرفًا.",
+    projectNameLengthHint: "من حرف واحد إلى 60 حرفًا.",
     quality: "مستوى الجودة",
     weak: "ضعيف",
     medium: "متوسط",
@@ -93,6 +95,7 @@ const copy = {
     arabic: "العربية",
     english: "English",
     debugVersion: "الإصدار 0.1.0",
+    buildLabel: "البناء",
     debugTitle: "تشخيص عرض الهاتف",
     debugCopy: "نسخ التقرير",
     debugCopied: "تم نسخ التقرير",
@@ -138,6 +141,8 @@ const copy = {
     projectName: "Project name",
     projectNamePlaceholder: "For example: Test model",
     projectNameRequired: "Enter a project name before creating it.",
+    projectNameTooLong: "Project name must be 60 characters or fewer.",
+    projectNameLengthHint: "Enter 1 to 60 characters.",
     quality: "Quality level",
     weak: "Low",
     medium: "Medium",
@@ -175,6 +180,7 @@ const copy = {
     arabic: "العربية",
     english: "English",
     debugVersion: "Version 0.1.0",
+    buildLabel: "Build",
     debugTitle: "Mobile viewport diagnostics",
     debugCopy: "Copy report",
     debugCopied: "Report copied",
@@ -306,6 +312,9 @@ let debugCopyStatus: "copied" | "failed" | null = null;
 let settingsScrollY: number | null = null;
 let pendingDeleteId: string | null = null;
 let draftProjectName = "";
+let projectNameCompositionActive = false;
+let renderAfterComposition = false;
+let projectNameError: "required" | "tooLong" | null = null;
 let draftProjectLevel: QualityLevel;
 let storageWarning = false;
 let activeInspectorTab: "scene" | "properties" = "scene";
@@ -522,8 +531,9 @@ function renderNewProjectScreen(): string {
       <a class="back-link" href="#/projects">${icons.arrow}<span>${t("backToProjects")}</span></a>
       <section class="page-heading compact-heading"><div class="page-heading-copy"><p class="eyebrow">NEXORA 3D · ${t("stageThree")}</p><h1>${t("newProject")}</h1><p class="page-description">${t("recommendationNote")}</p></div></section>
       <form class="project-form" id="project-form">
-        <label class="field-label" for="project-name">${t("projectName")}</label>
-        <input class="text-input" id="project-name" name="project-name" type="text" maxlength="60" required autocomplete="off" placeholder="${t("projectNamePlaceholder")}" value="${escapeHtml(draftProjectName)}" />
+        <div class="project-name-field"><label class="field-label" for="project-name">${t("projectName")}</label>
+        <input class="text-input" id="project-name" name="project-name" type="text" maxlength="60" required autocomplete="off" aria-describedby="project-name-help project-name-error" aria-invalid="${projectNameError !== null}" placeholder="${t("projectNamePlaceholder")}" />
+        <p class="field-hint" id="project-name-help">${t("projectNameLengthHint")}</p><p class="field-error" id="project-name-error" role="alert"${projectNameError === null ? " hidden" : ""}>${projectNameError === "required" ? t("projectNameRequired") : projectNameError === "tooLong" ? t("projectNameTooLong") : ""}</p></div>
         <fieldset class="level-fieldset">
           <legend>${t("quality")}</legend>
           <div class="level-options">${qualityLevels.map(renderLevelChoice).join("")}</div>
@@ -548,7 +558,7 @@ function renderDesignScreen(project: Project): string {
   return `
     <main class="screen screen-design">
       <section class="design-heading">
-        <div class="design-title-row"><h1 title="${escapeHtml(project.name)}">${escapeHtml(project.name)}</h1>${levelBadge(project.level)}<span class="triangle-counter" aria-label="${t("triangleCounter")}"><strong>${numberFormat(0)}</strong><span>/ ${numberFormat(limits.sceneTriangles)}</span></span></div>
+        <div class="design-title-row">${levelBadge(project.level)}<span class="triangle-counter" aria-label="${t("triangleCounter")}"><strong>${numberFormat(0)}</strong><span>/ ${numberFormat(limits.sceneTriangles)}</span></span></div>
       </section>
       <div class="design-workspace">
         <section class="design-viewport" aria-label="${t("viewportLabel")}">
@@ -596,7 +606,7 @@ function renderSettingsPanel(route: Route): string {
           <section class="settings-section" aria-labelledby="language-heading"><h3 id="language-heading">${t("language")}</h3><div class="segmented-options" role="group" aria-label="${t("language")}"><button type="button" data-action="set-locale" data-locale="ar" aria-pressed="${activeLocale === "ar"}">${t("arabic")}</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="${activeLocale === "en"}">${t("english")}</button></div></section>
           <section class="settings-section" aria-labelledby="level-heading"><h3 id="level-heading">${t("levelDetails")}</h3>${selectedLevel ? `<div class="readonly-level-heading">${levelBadge(selectedLevel)}</div>${levelInfo(selectedLevel)}` : `<p class="settings-note">${t("chooseLevelFirst")}</p>`}</section>
           <section class="settings-section license-section" aria-labelledby="license-heading"><h3 id="license-heading">${t("licenseLinks")}</h3><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/LICENSE" target="_blank" rel="noreferrer">${t("license")}</a><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">${t("contributing")}</a></section>
-          <footer class="settings-version"><button type="button" data-action="version-tap" aria-label="${t("debugVersion")}">${t("debugVersion")}</button></footer>
+          <footer class="settings-version"><button type="button" data-action="version-tap" aria-label="${t("debugVersion")}">${t("debugVersion")}</button><span class="build-id">${t("buildLabel")} ${escapeHtml(__BUILD_COMMIT__)} · ${escapeHtml(__BUILD_DATE__)}</span></footer>
         </div>
       </section>
     </div>`;
@@ -674,7 +684,13 @@ async function copyDebugReport(): Promise<void> {
   focusAfterRender('[data-action="copy-debug"]');
 }
 
-function render(): void {
+function render(force = false): void {
+  const activeProjectNameInput = app?.querySelector<HTMLInputElement>("#project-name");
+  if (!force && (projectNameCompositionActive || document.activeElement === activeProjectNameInput)) {
+    renderAfterComposition = true;
+    return;
+  }
+  renderAfterComposition = false;
   const appRoot = app;
   if (!appRoot) return;
   const route = getRoute();
@@ -697,7 +713,7 @@ function render(): void {
 
   const headerProjectName = route.kind === "design" ? getProject(route.id)?.name ?? t("design") : getRouteTitle(route);
   appRoot.innerHTML = `
-    <div class="app-shell">
+    <div class="app-shell${route.kind === "design" ? " is-design" : ""}">
       <header class="topbar">
         <a class="brand" href="#/projects" aria-label="${t("brandLabel")}"><span class="brand-mark" aria-hidden="true">${icons.facet}</span><span class="brand-wordmark"><strong>NEXORA</strong><span>3D</span></span></a>
         <div class="topbar-title" title="${escapeHtml(headerProjectName)}">${escapeHtml(headerProjectName)}</div>
@@ -710,6 +726,20 @@ function render(): void {
       ${renderDebugPanel()}
       <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
     </div>`;
+  const projectNameInput = appRoot.querySelector<HTMLInputElement>("#project-name");
+  if (projectNameInput) projectNameInput.value = draftProjectName;
+}
+
+function setProjectNameError(input: HTMLInputElement, error: "required" | "tooLong" | null): void {
+  projectNameError = error;
+  const message = error === "required" ? t("projectNameRequired") : error === "tooLong" ? t("projectNameTooLong") : "";
+  input.setCustomValidity(message);
+  input.setAttribute("aria-invalid", String(error !== null));
+  const errorElement = app?.querySelector<HTMLElement>("#project-name-error");
+  if (errorElement) {
+    errorElement.textContent = message;
+    errorElement.hidden = error === null;
+  }
 }
 
 function focusAfterRender(selector: string): void {
@@ -802,8 +832,55 @@ app.addEventListener("click", (event: MouseEvent) => {
 app.addEventListener("input", (event: Event) => {
   const target = event.target;
   if (target instanceof HTMLInputElement && target.id === "project-name") {
-    target.setCustomValidity("");
     draftProjectName = target.value;
+    if (event instanceof InputEvent && event.isComposing) {
+      projectNameCompositionActive = true;
+    } else if (projectNameCompositionActive) {
+      projectNameCompositionActive = false;
+      if (renderAfterComposition) {
+        renderAfterComposition = false;
+        window.requestAnimationFrame(() => render(true));
+      }
+    }
+    if (!projectNameCompositionActive && projectNameError !== null) {
+      const trimmed = target.value.trim();
+      const error = trimmed.length === 0 ? "required" : Array.from(trimmed).length > 60 ? "tooLong" : null;
+      setProjectNameError(target, error);
+    }
+  }
+});
+
+app.addEventListener("compositionstart", (event: CompositionEvent) => {
+  const target = event.target;
+  if (target instanceof HTMLInputElement && target.id === "project-name") {
+    projectNameCompositionActive = true;
+  }
+});
+
+app.addEventListener("compositionend", (event: CompositionEvent) => {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement) || target.id !== "project-name") return;
+  draftProjectName = target.value;
+  projectNameCompositionActive = false;
+  if (projectNameError !== null) {
+    const trimmed = target.value.trim();
+    const error = trimmed.length === 0 ? "required" : Array.from(trimmed).length > 60 ? "tooLong" : null;
+    setProjectNameError(target, error);
+  }
+  if (renderAfterComposition) {
+    renderAfterComposition = false;
+    window.requestAnimationFrame(() => render(true));
+  }
+});
+
+app.addEventListener("focusout", (event: FocusEvent) => {
+  const target = event.target;
+  if (target instanceof HTMLInputElement && target.id === "project-name") {
+    projectNameCompositionActive = false;
+    if (renderAfterComposition) {
+      renderAfterComposition = false;
+      window.requestAnimationFrame(() => render(true));
+    }
   }
 });
 
@@ -822,12 +899,14 @@ app.addEventListener("submit", (event: SubmitEvent) => {
   event.preventDefault();
   const input = target.querySelector<HTMLInputElement>("#project-name");
   const name = input?.value.trim() ?? "";
-  if (!name) {
-    input?.setCustomValidity(t("projectNameRequired"));
+  const error = name.length === 0 ? "required" : Array.from(name).length > 60 ? "tooLong" : null;
+  if (!input || error !== null) {
+    if (input) setProjectNameError(input, error);
     input?.reportValidity();
     return;
   }
-  input?.setCustomValidity("");
+  input.value = name;
+  setProjectNameError(input, null);
   const timestamp = new Date().toISOString();
   const id = typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
@@ -836,6 +915,7 @@ app.addEventListener("submit", (event: SubmitEvent) => {
   projects = [project, ...projects];
   saveProjects();
   draftProjectName = "";
+  projectNameError = null;
   setSettingsOpen(false);
   window.location.hash = `/design/${encodeURIComponent(id)}`;
 });

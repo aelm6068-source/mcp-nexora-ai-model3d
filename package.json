@@ -8,10 +8,12 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "test:e2e": "playwright test",
     "preview": "vite preview",
     "pages:deploy": "wrangler pages deploy dist --project-name mcp-nexora-ai-model3d"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "typescript": "7.0.2",
     "vite": "8.4.2",
     "wrangler": "4.172.0"
