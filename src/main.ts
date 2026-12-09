@@ -66,7 +66,7 @@ const copy = {
     objectLimit: "مثلث لكل مجسم",
     sceneLimit: "مثلث للمشهد كله",
     imageLimit: "أقصى مقاس للصورة",
-    recommended: "اقتراح الجهاز",
+    recommended: "مقترح",
     recommendedLevel: "المستوى المقترح",
     recommendationNote: "الاقتراح إرشادي فقط؛ تقدر تختار أي مستوى.",
     deviceSignals: "إشارات الجهاز المتاحة",
@@ -120,6 +120,8 @@ const copy = {
     projectCountMany: "مشاريع",
     savedOnDevice: "محفوظ على هذا الجهاز",
     close: "إغلاق",
+    sceneTab: "المشهد",
+    propertiesTab: "الخصائص",
   },
   en: {
     documentTitle: "Nexora 3D — Design workspace",
@@ -144,7 +146,7 @@ const copy = {
     objectLimit: "triangles per object",
     sceneLimit: "triangles per scene",
     imageLimit: "maximum image size",
-    recommended: "Device suggestion",
+    recommended: "Suggested",
     recommendedLevel: "Suggested level",
     recommendationNote: "This is guidance only; you can choose any level.",
     deviceSignals: "Available device signals",
@@ -198,12 +200,20 @@ const copy = {
     projectCountMany: "projects",
     savedOnDevice: "Saved on this device",
     close: "Close",
+    sceneTab: "Scene",
+    propertiesTab: "Properties",
   },
 } as const;
 type CopyKey = keyof (typeof copy)["en"];
 
 const icons = {
   cube: `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="m32 6 22 12.5v27L32 58 10 45.5v-27L32 6Z"/><path d="M10.5 18.8 32 31l21.5-12.2M32 31v26"/><path d="m21 12.2 22 12.6v12.6"/></svg>`,
+  facet: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 21 20H3L12 3Z"/><path d="M12 3v17m0-17 9 17m-18 0 9-10"/></svg>`,
+  polyhedron: `<svg viewBox="0 0 100 100" fill="none" aria-hidden="true"><path d="m50 8 34 20v42L50 90 16 70V28L50 8Z"/><path d="m50 8 22 36 12-16M50 8 28 44 16 28m34-20v41m34 21L50 49 16 70m34-21v41"/><circle cx="50" cy="49" r="3"/></svg>`,
+  toolSelect: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 3 13 10-6 1.2L9 20 5 3Z"/></svg>`,
+  toolMove: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v18M3 12h18m-9-9-3 3m3-3 3 3m6 6-3-3m3 3-3 3m-6 6 3-3m-3 3-3-3m-6-6 3 3m-3-3 3-3"/></svg>`,
+  toolRotate: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-5L4 8m0-5v5h5m-5 5a8 8 0 0 0 14 5l2-2m0 5v-5h-5"/></svg>`,
+  toolScale: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9V4h5M4 4l6 6m10 5v5h-5m5 0-6-6M14 4h6v6m0-6-6 6M4 14v6h6m-6 0 6-6"/></svg>`,
   plus: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
   gear: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 8.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6Z"/><path d="m19.4 13.5 1.1.8-1.1 2-1.3-.5a7.8 7.8 0 0 1-1.4.8l-.2 1.4h-2.3l-.3-1.4a7.8 7.8 0 0 1-1.6 0l-.7 1.2-2-1.1.5-1.3a7.8 7.8 0 0 1-.8-1.4l-1.4-.2v-2.3l1.4-.3a7.8 7.8 0 0 1 0-1.6l-1.2-.7 1.1-2 1.3.5a7.8 7.8 0 0 1 1.4-.8l.2-1.4h2.3l.3 1.4a7.8 7.8 0 0 1 1.6 0l.7-1.2 2 1.1-.5 1.3a7.8 7.8 0 0 1 .8 1.4l1.4.2v2.3l-1.4.3a7.8 7.8 0 0 1 0 1.6Z"/></svg>`,
   lock: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>`,
@@ -219,6 +229,7 @@ const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
   throw new Error("The application root element is missing.");
 }
+window.history.scrollRestoration = "manual";
 
 function readStoredValue<T extends string>(key: string, values: readonly T[], fallback: T): T {
   try {
@@ -288,6 +299,7 @@ let pendingDeleteId: string | null = null;
 let draftProjectName = "";
 let draftProjectLevel: QualityLevel;
 let storageWarning = false;
+let activeInspectorTab: "scene" | "properties" = "scene";
 
 function setSettingsOpen(open: boolean): void {
   if (settingsOpen === open) return;
@@ -437,7 +449,7 @@ function renderProjectsScreen(): string {
   const content = projects.length === 0
     ? `
       <section class="empty-projects" aria-labelledby="empty-heading">
-        <div class="empty-illustration" aria-hidden="true">${icons.cube}</div>
+        <div class="empty-illustration" aria-hidden="true">${icons.polyhedron}</div>
         <h2 id="empty-heading">${t("emptyTitle")}</h2>
         <p>${t("emptyDescription")}</p>
         <a class="button-primary" href="#/new">${icons.plus}<span>${t("newProjectShort")}</span></a>
@@ -447,13 +459,13 @@ function renderProjectsScreen(): string {
     ? `${numberFormat(projects.length)} ${t("projectCountMany")}`
     : projects.length === 1 ? t("projectCountOne") : `${numberFormat(projects.length)} ${t("projectCountMany")}`;
   return `
-    <main class="screen screen-projects">
+    <main class="screen screen-projects ${projects.length > 0 ? "has-projects" : ""}">
       <section class="page-heading">
         <div class="page-heading-copy"><p class="eyebrow">NEXORA 3D · ${t("savedOnDevice")}</p><h1>${t("projects")}</h1><p class="page-description">${t("projectsIntro")}</p></div>
-        <a class="button-primary heading-action" href="#/new">${icons.plus}<span>${t("newProjectShort")}</span></a>
       </section>
       <div class="list-heading"><span>${projectCount}</span><span>${t("localStorageNote")}</span></div>
       ${content}
+      ${projects.length > 0 ? `<a class="project-fab" href="#/new" aria-label="${t("newProjectShort")}" title="${t("newProjectShort")}">${icons.plus}</a>` : ""}
       ${storageWarning ? `<p class="storage-warning" role="status">${activeLocale === "ar" ? "تعذر حفظ التغيير في مساحة تخزين المتصفح." : "The browser could not save this change to local storage."}</p>` : ""}
     </main>`;
 }
@@ -483,11 +495,13 @@ function renderLevelChoice(level: QualityLevel): string {
   };
   const isRecommended = level === deviceAssessment.suggestedLevel;
   return `
-    <label class="level-option ${draftProjectLevel === level ? "is-selected" : ""}" for="level-${level}">
+    <label class="level-option ${draftProjectLevel === level ? "is-selected" : ""} level-${level}" for="level-${level}">
       <input id="level-${level}" type="radio" name="project-level" value="${level}" ${draftProjectLevel === level ? "checked" : ""} />
-      <span class="level-option-heading"><strong>${levelName(level)}</strong>${isRecommended ? `<span class="recommended-chip">${t("recommended")}</span>` : ""}</span>
-      <span class="level-option-description">${t(descriptionKey[level])}</span>
-      <span class="level-option-limits">${numberFormat(limits.objectTriangles)} · ${t("objectLimit")}<br />${numberFormat(limits.sceneTriangles)} · ${t("sceneLimit")}<br />${numberFormat(limits.imageSize)} px · ${t("imageLimit")}</span>
+      <span class="level-option-body">
+        <span class="level-option-heading"><strong>${levelName(level)}</strong>${isRecommended ? `<span class="recommended-chip">${t("recommended")}</span>` : ""}</span>
+        <span class="level-option-description">${t(descriptionKey[level])}</span>
+        <span class="level-option-limits">${numberFormat(limits.objectTriangles)} · ${t("objectLimit")}<br />${numberFormat(limits.sceneTriangles)} · ${t("sceneLimit")}<br />${numberFormat(limits.imageSize)} px · ${t("imageLimit")}</span>
+      </span>
     </label>`;
 }
 
@@ -515,17 +529,38 @@ function renderNewProjectScreen(): string {
 
 function renderDesignScreen(project: Project): string {
   const limits = qualityLimits[project.level];
+  const sceneContent = `<div class="inspector-empty"><div class="inspector-empty-mark" aria-hidden="true">${icons.polyhedron}</div><p>${t("emptyScene")}</p></div>`;
+  const propertiesContent = `<div class="inspector-properties"><p class="eyebrow">${t("levelDetails")}</p>${levelBadge(project.level)}${levelInfo(project.level)}</div>`;
+  const inspectorContent = activeInspectorTab === "scene"
+    ? sceneContent
+    : propertiesContent;
   return `
     <main class="screen screen-design">
       <section class="design-heading">
-        <div><p class="eyebrow">${t("design")}</p><h1>${escapeHtml(project.name)}</h1><div class="design-level-row"><span>${t("currentLevel")}</span>${levelBadge(project.level)}</div></div>
-        <div class="triangle-counter" aria-label="${t("triangleCounter")}"><span>${t("triangleCounter")}</span><strong>${numberFormat(0)} <span>/ ${numberFormat(limits.sceneTriangles)}</span></strong></div>
+        <div><p class="eyebrow">NEXORA FACET · ${t("design")}</p><h1>${escapeHtml(project.name)}</h1><div class="design-level-row"><span>${t("currentLevel")}</span>${levelBadge(project.level)}</div></div>
       </section>
-      <section class="design-viewport" aria-label="${t("viewportLabel")}">
-        <div class="viewport-toolbar"><span class="viewport-state"><span class="status-dot"></span>${t("emptyScene")}</span><span class="viewport-stage">NEXORA · 03</span></div>
-        <div class="viewport-center"><div class="viewport-message"><div class="viewport-cube" aria-hidden="true">${icons.cube}</div><p class="eyebrow">${t("stageThree")}</p><h2>${t("viewportLaterTitle")}</h2><p>${t("viewportLaterDescription")}</p></div></div>
-        <div class="viewport-footer"><span>${t("currentLevel")}: ${levelBadge(project.level)}</span><span>${numberFormat(0)} / ${numberFormat(limits.sceneTriangles)}</span></div>
-      </section>
+      <div class="design-workspace">
+        <section class="design-viewport" aria-label="${t("viewportLabel")}">
+          <div class="viewport-toolbar"><span class="viewport-state"><span class="status-dot"></span>${t("emptyScene")}</span><span class="triangle-counter" aria-label="${t("triangleCounter")}"><strong>${numberFormat(0)}</strong><span>/ ${numberFormat(limits.sceneTriangles)} ${t("triangleCounter")}</span></span></div>
+          <div class="viewport-center">
+            <div class="viewport-message"><div class="viewport-cube" aria-hidden="true">${icons.polyhedron}</div><p class="eyebrow">${t("stageThree")}</p><h2>${t("viewportLaterTitle")}</h2><p>${t("viewportLaterDescription")}</p></div>
+            <div class="design-toolbar" aria-hidden="true"><span>${icons.toolSelect}</span><span>${icons.toolMove}</span><span>${icons.toolRotate}</span><span>${icons.toolScale}</span></div>
+          </div>
+          <div class="viewport-footer"><span>${t("currentLevel")}: ${levelBadge(project.level)}</span><span>${numberFormat(0)} / ${numberFormat(limits.sceneTriangles)}</span></div>
+        </section>
+        <aside class="design-inspector" aria-label="${t("design")}">
+          <div class="inspector-grabber" aria-hidden="true"><span></span></div>
+          <div class="inspector-tabs" role="tablist" aria-label="${t("design")}">
+            <button id="inspector-tab-scene" class="inspector-tab ${activeInspectorTab === "scene" ? "is-active" : ""}" type="button" role="tab" aria-selected="${activeInspectorTab === "scene"}" aria-controls="inspector-content" data-action="select-inspector" data-tab="scene">${t("sceneTab")}</button>
+            <button id="inspector-tab-properties" class="inspector-tab ${activeInspectorTab === "properties" ? "is-active" : ""}" type="button" role="tab" aria-selected="${activeInspectorTab === "properties"}" aria-controls="inspector-content" data-action="select-inspector" data-tab="properties">${t("propertiesTab")}</button>
+          </div>
+          <div class="inspector-content" id="inspector-content" role="tabpanel" tabindex="0" aria-labelledby="inspector-tab-${activeInspectorTab}">${inspectorContent}</div>
+          <div class="inspector-side-panels">
+            <section class="inspector-side-panel" aria-labelledby="inspector-side-scene-heading"><h2 id="inspector-side-scene-heading">${t("sceneTab")}</h2><div class="inspector-side-content">${sceneContent}</div></section>
+            <section class="inspector-side-panel" aria-labelledby="inspector-side-properties-heading"><h2 id="inspector-side-properties-heading">${t("propertiesTab")}</h2><div class="inspector-side-content">${propertiesContent}</div></section>
+          </div>
+        </aside>
+      </div>
     </main>`;
 }
 
@@ -534,7 +569,7 @@ function renderMissingProjectScreen(route: Route): string {
   const description = route.kind === "design" ? t("projectMissingDescription") : t("projectMissingDescription");
   return `
     <main class="screen screen-missing">
-      <div class="missing-card"><div class="empty-illustration" aria-hidden="true">${icons.cube}</div><h1>${message}</h1><p>${description}</p><a class="button-primary" href="#/projects">${icons.arrow}<span>${t("backToProjects")}</span></a></div>
+      <div class="missing-card"><div class="empty-illustration" aria-hidden="true">${icons.polyhedron}</div><h1>${message}</h1><p>${description}</p><a class="button-primary" href="#/projects">${icons.arrow}<span>${t("backToProjects")}</span></a></div>
     </main>`;
 }
 
@@ -594,10 +629,10 @@ function render(): void {
   appRoot.innerHTML = `
     <div class="app-shell">
       <header class="topbar">
-        <a class="brand" href="#/projects" aria-label="${t("brandLabel")}"><span class="brand-mark" aria-hidden="true">${icons.cube}</span><span class="brand-wordmark"><strong>NEXORA</strong><span>3D</span></span></a>
+        <a class="brand" href="#/projects" aria-label="${t("brandLabel")}"><span class="brand-mark" aria-hidden="true">${icons.facet}</span><span class="brand-wordmark"><strong>NEXORA</strong><span>3D</span></span></a>
         <div class="topbar-title" title="${escapeHtml(headerProjectName)}">${escapeHtml(headerProjectName)}</div>
         <div class="topbar-actions">
-          <button class="zoom-toggle ${zoomLocked ? "is-locked" : "is-unlocked"}" type="button" data-action="toggle-zoom" aria-pressed="${zoomLocked}" aria-label="${zoomLocked ? t("unlockZoom") : t("lockZoom")}"><span class="zoom-icon">${zoomLocked ? icons.lock : icons.unlock}</span><span>${zoomLocked ? t("zoomLocked") : t("zoomUnlocked")}</span></button>
+          <button class="zoom-toggle ${zoomLocked ? "is-locked" : "is-unlocked"}" type="button" data-action="toggle-zoom" aria-pressed="${zoomLocked}" aria-label="${zoomLocked ? t("unlockZoom") : t("lockZoom")}" title="${zoomLocked ? t("zoomLocked") : t("zoomUnlocked")}"><span class="zoom-icon">${zoomLocked ? icons.lock : icons.unlock}</span><span class="zoom-status-dot" aria-hidden="true"></span></button>
           <button class="icon-button settings-trigger" type="button" data-action="open-settings" aria-label="${t("settings")}" aria-haspopup="dialog">${icons.gear}</button>
         </div>
       </header>
@@ -649,6 +684,13 @@ app.addEventListener("click", (event: MouseEvent) => {
       storeValue("nexora-locale", activeLocale);
       render();
       focusAfterRender(`[data-action="set-locale"][data-locale="${activeLocale}"]`);
+    }
+  } else if (action === "select-inspector") {
+    const tab = control.dataset.tab;
+    if (tab === "scene" || tab === "properties") {
+      activeInspectorTab = tab;
+      render();
+      focusAfterRender(`[data-action="select-inspector"][data-tab="${tab}"]`);
     }
   } else if (action === "toggle-zoom") {
     zoomLocked = !zoomLocked;
@@ -722,6 +764,13 @@ window.addEventListener("hashchange", () => {
   setSettingsOpen(false);
   pendingDeleteId = null;
   render();
+  const root = document.documentElement;
+  const previousScrollBehavior = root.style.scrollBehavior;
+  root.style.scrollBehavior = "auto";
+  if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+  window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+    root.style.scrollBehavior = previousScrollBehavior;
+  }));
 });
 
 document.addEventListener("keydown", (event: KeyboardEvent) => {
