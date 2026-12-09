@@ -9,6 +9,7 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
+    "test:pwa": "npm run build && playwright test --config=playwright.pwa.config.ts",
     "preview": "vite preview",
     "pages:deploy": "wrangler pages deploy dist --project-name mcp-nexora-ai-model3d"
   },

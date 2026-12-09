@@ -17,6 +17,11 @@ interface Project {
   updatedAt: string;
 }
 
+interface InstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
+
 interface DeviceAssessment {
   cores: number | null;
   memory: number | null;
@@ -108,6 +113,14 @@ const copy = {
     sceneTriangles: "حد مثلثات المشهد",
     maxImageSize: "أقصى مقاس للصور",
     licenseLinks: "الترخيص ومعلومات المشروع",
+    installSection: "تثبيت التطبيق",
+    installButton: "تثبيت Nexora 3D",
+    installReady: "المتصفح جاهز لبدء التثبيت.",
+    installAlreadyAdded: "التطبيق مثبت بالفعل على هذا الجهاز.",
+    installIosInstructions: "على iPhone أو iPad: افتح الموقع في Safari، اضغط مشاركة ثم إضافة إلى الشاشة الرئيسية، وفعّل «فتح كتطبيق ويب» قبل الإضافة.",
+    installFallbackInstructions: "زر التثبيت المباشر غير متاح هنا. افتح قائمة المتصفح وابحث عن «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».",
+    updateAvailable: "يتوفر تحديث جديد للتطبيق.",
+    applyUpdate: "تحديث الآن",
     license: "الترخيص AGPL-3.0",
     contributing: "دليل المساهمة",
     design: "التصميم",
@@ -193,6 +206,14 @@ const copy = {
     sceneTriangles: "Scene triangle limit",
     maxImageSize: "Maximum image size",
     licenseLinks: "License and project information",
+    installSection: "Install app",
+    installButton: "Install Nexora 3D",
+    installReady: "This browser is ready to start the installation.",
+    installAlreadyAdded: "The app is already installed on this device.",
+    installIosInstructions: "On iPhone or iPad: open this site in Safari, tap Share, then Add to Home Screen, and turn on Open as Web App before adding.",
+    installFallbackInstructions: "Direct installation is unavailable here. Open your browser menu and look for Install app or Add to Home Screen.",
+    updateAvailable: "A new app update is available.",
+    applyUpdate: "Update now",
     license: "AGPL-3.0 license",
     contributing: "Contribution guide",
     design: "Design",
@@ -318,6 +339,110 @@ let projectNameError: "required" | "tooLong" | null = null;
 let draftProjectLevel: QualityLevel;
 let storageWarning = false;
 let activeInspectorTab: "scene" | "properties" = "scene";
+let deferredInstallPrompt: InstallPromptEvent | null = null;
+let pwaRegistration: ServiceWorkerRegistration | null = null;
+let updateAvailable = false;
+let reloadAfterWorkerActivation = false;
+let hadServiceWorkerController = false;
+
+function isAppInstalled(): boolean {
+  return window.matchMedia("(display-mode: standalone)").matches
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
+function installInstructions(): string {
+  const userAgent = navigator.userAgent;
+  const isIos = /iPad|iPhone|iPod/i.test(userAgent)
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  return isIos ? t("installIosInstructions") : t("installFallbackInstructions");
+}
+
+function renderInstallSection(): string {
+  let content: string;
+  if (isAppInstalled()) {
+    content = `<p class="install-instructions" role="status">${t("installAlreadyAdded")}</p>`;
+  } else if (deferredInstallPrompt) {
+    content = `<button class="button-primary install-app-button" type="button" data-action="install-app">${t("installButton")}</button><p class="install-instructions">${t("installReady")}</p>`;
+  } else {
+    content = `<p class="install-instructions" role="note">${installInstructions()}</p>`;
+  }
+  return `<section class="settings-section install-section" aria-labelledby="install-heading"><h3 id="install-heading">${t("installSection")}</h3>${content}</section>`;
+}
+
+function renderUpdateBanner(): string {
+  if (!updateAvailable) return "";
+  return `<div class="update-banner" role="status" aria-live="polite"><p>${t("updateAvailable")}</p><button class="button-primary" type="button" data-action="apply-update">${t("applyUpdate")}</button></div>`;
+}
+
+async function promptToInstall(): Promise<void> {
+  const promptEvent = deferredInstallPrompt;
+  if (!promptEvent) return;
+  deferredInstallPrompt = null;
+  await promptEvent.prompt();
+  await promptEvent.userChoice;
+  if (settingsOpen) render();
+}
+
+function applyAvailableUpdate(): void {
+  const waitingWorker = pwaRegistration?.waiting;
+  if (!waitingWorker) {
+    window.location.reload();
+    return;
+  }
+  reloadAfterWorkerActivation = true;
+  waitingWorker.postMessage({ type: "SKIP_WAITING" });
+}
+
+function initializePwa(): void {
+  window.addEventListener("beforeinstallprompt", (event: Event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event as InstallPromptEvent;
+    if (settingsOpen) render();
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    if (settingsOpen) render();
+  });
+
+  if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
+
+  hadServiceWorkerController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadServiceWorkerController) {
+      hadServiceWorkerController = true;
+      return;
+    }
+    if (reloadAfterWorkerActivation) {
+      window.location.reload();
+      return;
+    }
+    updateAvailable = true;
+    render();
+  });
+
+  void navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).then((registration) => {
+    pwaRegistration = registration;
+    if (registration.waiting && hadServiceWorkerController) {
+      updateAvailable = true;
+      render();
+    }
+    registration.addEventListener("updatefound", () => {
+      const installingWorker = registration.installing;
+      if (!installingWorker) return;
+      installingWorker.addEventListener("statechange", () => {
+        if (installingWorker.state === "installed" && hadServiceWorkerController) {
+          updateAvailable = true;
+          render();
+        }
+      });
+    });
+    const checkForUpdates = () => {
+      void registration.update().catch(() => undefined);
+    };
+    window.addEventListener("focus", checkForUpdates, { passive: true });
+    window.addEventListener("online", checkForUpdates, { passive: true });
+  }).catch(() => undefined);
+}
 
 function setSettingsOpen(open: boolean): void {
   if (settingsOpen === open) return;
@@ -604,6 +729,7 @@ function renderSettingsPanel(route: Route): string {
         <div class="settings-content">
           <section class="settings-section" aria-labelledby="theme-heading"><h3 id="theme-heading">${t("theme")}</h3><div class="theme-options" role="group" aria-label="${t("theme")}">${themeIds.map((theme) => `<button class="theme-option ${activeTheme === theme ? "is-active" : ""}" type="button" data-action="set-theme" data-theme="${theme}" aria-pressed="${activeTheme === theme}"><span class="theme-swatch swatch-${theme}" aria-hidden="true"></span><span>${themeNames[activeLocale][theme]}</span>${activeTheme === theme ? `<span class="theme-check">${icons.check}</span>` : ""}</button>`).join("")}</div></section>
           <section class="settings-section" aria-labelledby="language-heading"><h3 id="language-heading">${t("language")}</h3><div class="segmented-options" role="group" aria-label="${t("language")}"><button type="button" data-action="set-locale" data-locale="ar" aria-pressed="${activeLocale === "ar"}">${t("arabic")}</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="${activeLocale === "en"}">${t("english")}</button></div></section>
+          ${renderInstallSection()}
           <section class="settings-section" aria-labelledby="level-heading"><h3 id="level-heading">${t("levelDetails")}</h3>${selectedLevel ? `<div class="readonly-level-heading">${levelBadge(selectedLevel)}</div>${levelInfo(selectedLevel)}` : `<p class="settings-note">${t("chooseLevelFirst")}</p>`}</section>
           <section class="settings-section license-section" aria-labelledby="license-heading"><h3 id="license-heading">${t("licenseLinks")}</h3><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/LICENSE" target="_blank" rel="noreferrer">${t("license")}</a><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">${t("contributing")}</a></section>
           <footer class="settings-version"><button type="button" data-action="version-tap" aria-label="${t("debugVersion")}">${t("debugVersion")}</button><span class="build-id">${t("buildLabel")} ${escapeHtml(__BUILD_COMMIT__)} · ${escapeHtml(__BUILD_DATE__)}</span></footer>
@@ -714,6 +840,7 @@ function render(force = false): void {
   const headerProjectName = route.kind === "design" ? getProject(route.id)?.name ?? t("design") : getRouteTitle(route);
   appRoot.innerHTML = `
     <div class="app-shell${route.kind === "design" ? " is-design" : ""}">
+      ${renderUpdateBanner()}
       <header class="topbar">
         <a class="brand" href="#/projects" aria-label="${t("brandLabel")}"><span class="brand-mark" aria-hidden="true">${icons.facet}</span><span class="brand-wordmark"><strong>NEXORA</strong><span>3D</span></span></a>
         <div class="topbar-title" title="${escapeHtml(headerProjectName)}">${escapeHtml(headerProjectName)}</div>
@@ -765,6 +892,10 @@ app.addEventListener("click", (event: MouseEvent) => {
     setSettingsOpen(true);
     render();
     focusAfterRender('[data-action="close-settings"]');
+  } else if (action === "install-app") {
+    void promptToInstall();
+  } else if (action === "apply-update") {
+    applyAvailableUpdate();
   } else if (action === "version-tap") {
     versionTapCount += 1;
     if (versionTapCount >= 5) {
@@ -985,3 +1116,4 @@ if (!window.location.hash || window.location.hash === "#") {
 }
 
 render();
+initializePwa();

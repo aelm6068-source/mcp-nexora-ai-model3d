@@ -4,6 +4,7 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 
 export default defineConfig({
   testDir: "./tests",
+  testMatch: "responsive.spec.ts",
   fullyParallel: false,
   workers: 1,
   reporter: "list",
