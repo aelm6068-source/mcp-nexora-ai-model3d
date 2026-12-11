@@ -104,3 +104,7 @@
 2026-12-12 | 0174816 stage-8a push | دُفع commit R والوسم stage-8a إلى origin؛ تطابق الفرع والوسم البعيدان، وظهر build id 0174816 بعد npm run build.
 2026-12-12 | stage-8a worker deploy | نُفذت محاولة Wrangler الوحيدة بعد الدفع؛ رفضت Cloudflare مورد أسرار Worker برسالة `No access to the specified resource.` لم ينشر Worker، ولم تُكرر المحاولة.
 2026-12-12 | stage-8a stop | أُوقفت المتابعة قبل S/T وفق شرط المستخدم عند فشل صلاحية النشر؛ لا يوجد رابط Worker منشور.
+2026-12-12 | 52f32bc stage-8a-resumed | أضيف Origin preview إلى ALLOWED_ORIGINS مع إبقاء observability معطلة؛ دُفع commit والوسم إلى GitHub.
+2026-12-12 | R preflight | تحقق workers.dev الحالي؛ Worker target لم يكن موجودًا؛ worker typecheck ناجح وworker test 4/4 وdry-run 916.53 KiB / 175.87 KiB gzip.
+2026-12-12 | R deploy resumed | محاولة Wrangler الوحيدة بعد إصلاح الصلاحية نجحت؛ Worker `https://nexora-ai-bridge.jdkssjjxsi.workers.dev`، version `7db4e553-5ef9-4c02-bba1-16fb8392cf70`.
+2026-12-12 | R live checks | `/health` HTTP 200؛ Origins preview والإنتاج preflight 204؛ Origin غير المصرح 403.

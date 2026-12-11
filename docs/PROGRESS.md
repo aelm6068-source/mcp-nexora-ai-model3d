@@ -180,13 +180,13 @@
 
 ## المرحلة R — جسر MCP عبر Worker وDurable Object (`stage-8a`) — 2026-12-12
 
-**الحالة:** اجتازت التحقق المحلي؛ نشر Worker لم يُحاول بعد، ومحاولته الوحيدة مقررة بعد دفع commit والوسم.
+**الحالة:** اجتازت التحقق المحلي ونُشر Worker بنجاح بعد استئناف المرحلة بالتوكن الجديد. المحاولة القديمة المرفوضة موثقة أدناه كتاريخ قبل حل الصلاحية.
 
 أضيف Worker `workers/bridge` وDurable Object `Session` بترحيل SQLite (`new_sqlite_classes`) وقناة WebSocket عبر hibernation. تنشأ الجلسة بسر عشوائي 128 بت مخزّن كتجزئة فقط، افتراضيًا 24 ساعة وبحد أقصى 7 أيام، مع bearer endpoint للجلسة نفسها، وتجديد وإلغاء، و3 جلسات/ساعة لكل IP مُجزّأ وحد 60 نداء/دقيقة لكل سر. فُرض Origin مسموح وHTTPS على الشبكة العامة، وحد 1MB للطلب والنتيجة، نداءان معلّقان، ومهلة 25 ثانية، وسجل نشاط محدود بلا محتوى أو أسرار. التسجيل الرصدي في Wrangler معطّل.
 
 سجّل MCP SDK المثبّت ثماني أدوات وموردًا يولّد مخططات JSON من Zod. يُعاد الالتقاط عبر صور MCP JPEG حتى 512px. أضيف README لاختبار MCP Inspector، واختبار SDK ضد `wrangler dev` يتحقق من إتاحة الأدوات عبر مسار السر وعبر Authorization: Bearer.
 
-**التحقق المحلي:** نجح `npm run typecheck`، و`npm run test:unit` (33/33)، و`npm run test:worker` (4/4)، و`npm run typecheck:worker`، و`npm run worker:smoke` (8 أدوات عبر طريقي السر وBearer)، و`npm run worker:build` (dry-run: ‏916.53 KiB، منها 175.87 KiB gzip). يعمل smoke test الآن على إيقاف شجرة Wrangler بعد النجاح. بُني التطبيق بعد تثبيت R للتحقق من معرف البناء. لم يحدث بعد نشر Cloudflare أو اختبار واجهة التطبيق الحية.
+**التحقق المحلي والحي:** نجح `npm run typecheck`، و`npm run test:unit` (33/33)، و`npm run test:worker` (4/4)، و`npm run typecheck:worker`، و`npm run worker:smoke` (8 أدوات عبر طريقي السر وBearer)، و`npm run worker:build` (dry-run: ‏916.53 KiB، منها 175.87 KiB gzip). يعمل smoke test الآن على إيقاف شجرة Wrangler بعد النجاح. معرّف بناء التطبيق الذي تحققنا منه هو `0174816`. بعد نشر R أعاد `/health` حالة HTTP 200؛ preflight من نطاق preview والإنتاج أعاد 204، وOrigin غير المصرح أعاد 403.
 
 **مراجع وقرارات:** سجل `docs/DECISIONS.md` مراجع Cloudflare وMCP وClaude وChatGPT وحدود SQLite وخطة OAuth اللاحقة مع تسجيل Google. اختير Miniflare مباشرةً للاختبارات بسبب تعارض peer dependency بين إضافة Cloudflare Vitest وVitest المثبتة في المشروع. انظر دليل [MCP Inspector](https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector) الرسمي.
 
@@ -194,3 +194,9 @@
 **الالتزام والوسم والبناء:** دُفع commit [`0174816`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/0174816) والوسم [`stage-8a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-8a) إلى `origin/main`؛ تحقق تطابق الفرع والوسم البعيدين. نجح `npm run build` بعد التثبيت وظهر معرّف البناء `0174816` في `dist`.
 
 **محاولة النشر الوحيدة:** بعد الدفع نُفذت محاولة واحدة لـ`wrangler deploy`؛ ردت Cloudflare: “No access to the specified resource.” عند مورد أسرار Worker. لم يُنشر العامل ولم تُكرر المحاولة. تنطبق قاعدة توقف المصادقة/الصلاحية، لذلك لم يبدأ S أو T. لم يتوفر رابط Worker حي.
+
+### استئناف R بعد حل صلاحية Cloudflare
+
+أضيف Origin المعاينة صراحةً إلى `ALLOWED_ORIGINS` بجوار نطاق Pages الإنتاجي، مع إبقاء `observability.enabled = false`. فحوص الإعداد بعد التعديل: `typecheck:worker` و`test:worker` (4/4) و`worker:build` dry-run نجحت. Worker لم يكن موجودًا قبل النشر؛ كان نطاق `workers.dev` للحساب موجودًا بالفعل.
+
+دُفع commit [`52f32bc`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/52f32bc) والوسم [`stage-8a-resumed`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-8a-resumed). نُفذت محاولة نشر واحدة بعد توفير الصلاحية ونجحت؛ رابط Worker هو `https://nexora-ai-bridge.jdkssjjxsi.workers.dev`، ومعرّف النسخة `7db4e553-5ef9-4c02-bba1-16fb8392cf70`. فحص `/health` الحي أعاد 200. لم تُضف أسرار Worker ثابتة لأن التصميم يولّد مفاتيح الجلسات عشوائيًا وقت التشغيل.
