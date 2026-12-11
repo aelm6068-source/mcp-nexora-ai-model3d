@@ -1,0 +1,34 @@
+{
+  "get_environment": {
+    "title": "Get environment / معلومات البيئة",
+    "description": "Read the active project's quality level, limits, counters, and available engine commands. / اقرأ مستوى المشروع النشط وحدوده وعداداته وأوامر المحرك المتاحة."
+  },
+  "execute_commands": {
+    "title": "Execute atomic commands / تنفيذ أوامر ذرية",
+    "description": "Execute a validated atomic batch on the open Nexora app's single active engine. A failed step rolls back the entire batch. / نفّذ دفعة ذرية متحققة على المحرك النشط الوحيد في تطبيق Nexora المفتوح؛ فشل أي خطوة يلغي الدفعة كلها."
+  },
+  "get_scene": {
+    "title": "Get scene / قراءة المشهد",
+    "description": "Read the current scene and summary from the open app. / اقرأ المشهد وملخصه من التطبيق المفتوح."
+  },
+  "undo": {
+    "title": "Undo / تراجع",
+    "description": "Undo the last engine operation in the open app. / تراجع عن آخر عملية في المحرك داخل التطبيق المفتوح."
+  },
+  "redo": {
+    "title": "Redo / إعادة",
+    "description": "Redo the last undone engine operation in the open app. / أعد آخر عملية تم التراجع عنها داخل التطبيق المفتوح."
+  },
+  "capture_views": {
+    "title": "Capture views / التقاط زوايا",
+    "description": "Capture up to three views of the active scene or object as MCP JPEG images no larger than 512 pixels per side. / التقط حتى ثلاث زوايا للمشهد أو المجسم بصور JPEG عبر MCP لا يتجاوز ضلعها 512 بكسل."
+  },
+  "compare_to_reference": {
+    "title": "Compare to reference / مقارنة بالمرجع",
+    "description": "Compare the active scene or object to the reference image stored in the open project. / قارن المشهد أو المجسم بصورة المرجع المحفوظة في المشروع المفتوح."
+  },
+  "import_glb": {
+    "title": "Import GLB / استيراد GLB",
+    "description": "Fetch an HTTPS GLB URL in the open browser, analyze it against the active project limits, store its asset locally, and add it through the active engine. / اجلب GLB عبر HTTPS في المتصفح المفتوح، وحلّله وفق حدود المشروع، واحفظ الأصل محليًا وأضفه عبر المحرك النشط."
+  }
+}

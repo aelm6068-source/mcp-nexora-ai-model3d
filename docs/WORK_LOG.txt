@@ -93,3 +93,11 @@
 2026-12-11 | stage-7c post-commit build | نجح npm run build بعد commit، وتحقق ظهور 01ab500 في dist/sw.js وحزمة التطبيق.
 2026-12-11 | stage-7c deploy | فشلت محاولة النشر الوحيدة عبر Wrangler 4.172.0 أثناء رفع الملفات عند 36/41؛ لم تُكرر. أعاد رابط preview السابق HTTP 200، لكن حزمته ما زالت من stage-7b (6ad3ac6) ولا تحتوي 01ab500.
 2026-12-11 | stage-7c credential handling | استُخدمت مراجع الاعتماد للمصادقة المصرح بها إلى GitHub وCloudflare فقط؛ لم تُقرأ أو تُطبع قيمها ولم تُحفظ في ملفات المشروع أو commit أو السجل.
+
+2026-12-12 | stage-8 preflight | استعدت مواصفات R/S/T؛ تحققت أن main عند fca8e5e، وأن المساحة المتاحة 11GB (86%) وinodes ‏42%؛ أضفت مصادر مراجعة Cloudflare/MCP/Claude/OpenAI وحدود SQLite وتعارض صفحة Cloudflare إلى docs/DECISIONS.md. لم تُعدّل ملفات التطبيق بعد.
+2026-12-12 | stage-8 R dependency | ثبّتت `@modelcontextprotocol/sdk@1.32.2` بإصدار دقيق مع تعطيل lifecycle scripts؛ npm audit راجع 216 حزمة وأظهر 0 vulnerabilities.
+2026-12-12 | stage-8 R test runtime | ثبّتت `miniflare@5.20261207.0` بإصدار دقيق مع تعطيل lifecycle scripts؛ اخترته بدل `@cloudflare/vitest-pool-workers@0.23.0` لأن peer dependency لديها Vitest 4.1 بينما المشروع على Vitest 5.1.2.
+2026-12-12 | stage-8 R smoke | حدّثت اختبار SDK ليتحقق من الأدوات الثماني على رابط السر وBearer endpoint للجلسة نفسها؛ شغّل Wrangler مباشرةً عبر Node وأغلق مجموعة العمليات بعد النجاح.
+2026-12-12 | stage-8 R README | أضفت دليل MCP Inspector الرسمي وإرشادات عدم حفظ سر الجلسة وإلغاء الاتصال بعد الاستخدام.
+2026-12-12 | stage-8 R acceptance | نجح typecheck، وVitest ‏33/33، واختبار Worker ‏4/4، وtypecheck:worker، وsmoke لكلا مساري المصادقة (8 أدوات)، وworker:build dry-run ‏916.53 KiB / ‏175.87 KiB gzip.
+2026-12-12 | stage-8 R deploy | لم تُنفذ محاولة نشر Worker بعد؛ مقرر تنفيذ محاولة وحيدة بعد تثبيت المرحلة ودفعها.

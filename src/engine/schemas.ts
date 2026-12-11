@@ -156,7 +156,7 @@ export const exportSchema = z.strictObject({
   include_materials: z.boolean().default(true),
 });
 
-const batchableCommandSchema = z.discriminatedUnion("command", [
+export const batchableCommandSchema = z.discriminatedUnion("command", [
   addPrimitiveSchema,
   setTransformSchema,
   setMaterialSchema,
@@ -185,6 +185,30 @@ export const batchCommandSchema = z.strictObject({
 });
 
 export const commandSchema = z.union([singleCommandSchema, batchCommandSchema]);
+
+export const executeCommandsInputSchema = z.strictObject({
+  commands: batchCommandSchema.shape.commands,
+});
+
+export const mcpCaptureViewsSchema = captureViewsSchema
+  .omit({ command: true, views: true, width: true, height: true, format: true, contact_sheet: true })
+  .extend({
+    views: z.array(z.enum(captureViewAngles)).min(1).max(3).default(["three_quarter"]),
+    width: z.number().int().min(1).max(512).default(512),
+    height: z.number().int().min(1).max(512).default(512),
+    format: z.literal("jpeg").default("jpeg"),
+    contact_sheet: z.boolean().default(false),
+  })
+  .strict();
+
+export const mcpCompareToReferenceSchema = compareToReferenceSchema.omit({ command: true }).strict();
+
+export const mcpImportGlbSchema = z.strictObject({
+  url: z.url().refine((value) => /^https:\/\//i.test(value), "GLB source URL must use HTTPS."),
+  name: objectNameSchema.optional(),
+  optimize: z.enum(["auto", "off"]).default("auto"),
+  maxDimensionMeters: z.number().finite().min(0.1).max(100).default(2),
+});
 
 export type Transform = z.infer<typeof transformSchema>;
 export type Material = z.infer<typeof materialSchema>;

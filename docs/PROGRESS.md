@@ -176,3 +176,16 @@
 **الأسرار:** استُخدمت مراجع الاعتماد المحفوظة للمصادقة المصرح بها إلى GitHub وCloudflare فقط؛ لم تُقرأ أو تُطبع القيم، ولم تُحفظ في ملفات المشروع أو commits أو السجلات.
 
 **القرارات والمراجع:** خيارات استخراج القناع والقص والتطبيع ودقة 256×256 وإعادة استخدام العارض وحدود IoU مسجلة في `docs/DECISIONS.md`. تُعرض نسبة الأبعاد منفصلة ولا تُقاس الألوان أو التفاصيل الداخلية أو الموقع الفيزيائي أو المنظور. قد تؤثر الخلفيات المتدرجة والظلال أو تشابه لون المجسم مع الخلفية على الفصل، والبحث يقتصر على ست اتجاهات قياسية.
+
+
+## المرحلة R — جسر MCP عبر Worker وDurable Object (`stage-8a`) — 2026-12-12
+
+**الحالة:** اجتازت التحقق المحلي؛ نشر Worker لم يُحاول بعد، ومحاولته الوحيدة مقررة بعد دفع commit والوسم.
+
+أضيف Worker `workers/bridge` وDurable Object `Session` بترحيل SQLite (`new_sqlite_classes`) وقناة WebSocket عبر hibernation. تنشأ الجلسة بسر عشوائي 128 بت مخزّن كتجزئة فقط، افتراضيًا 24 ساعة وبحد أقصى 7 أيام، مع bearer endpoint للجلسة نفسها، وتجديد وإلغاء، و3 جلسات/ساعة لكل IP مُجزّأ وحد 60 نداء/دقيقة لكل سر. فُرض Origin مسموح وHTTPS على الشبكة العامة، وحد 1MB للطلب والنتيجة، نداءان معلّقان، ومهلة 25 ثانية، وسجل نشاط محدود بلا محتوى أو أسرار. التسجيل الرصدي في Wrangler معطّل.
+
+سجّل MCP SDK المثبّت ثماني أدوات وموردًا يولّد مخططات JSON من Zod. يُعاد الالتقاط عبر صور MCP JPEG حتى 512px. أضيف README لاختبار MCP Inspector، واختبار SDK ضد `wrangler dev` يتحقق من إتاحة الأدوات عبر مسار السر وعبر Authorization: Bearer.
+
+**التحقق المحلي:** نجح `npm run typecheck`، و`npm run test:unit` (33/33)، و`npm run test:worker` (4/4)، و`npm run typecheck:worker`، و`npm run worker:smoke` (8 أدوات عبر طريقي السر وBearer)، و`npm run worker:build` (dry-run: ‏916.53 KiB، منها 175.87 KiB gzip). يعمل smoke test الآن على إيقاف شجرة Wrangler بعد النجاح. بُني التطبيق بعد تثبيت R للتحقق من معرف البناء. لم يحدث بعد نشر Cloudflare أو اختبار واجهة التطبيق الحية.
+
+**مراجع وقرارات:** سجل `docs/DECISIONS.md` مراجع Cloudflare وMCP وClaude وChatGPT وحدود SQLite وخطة OAuth اللاحقة مع تسجيل Google. اختير Miniflare مباشرةً للاختبارات بسبب تعارض peer dependency بين إضافة Cloudflare Vitest وVitest المثبتة في المشروع. انظر دليل [MCP Inspector](https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector) الرسمي.

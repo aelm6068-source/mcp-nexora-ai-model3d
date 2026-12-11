@@ -29,6 +29,14 @@ npm run preview
 
 الإصدارات المباشرة لأدوات البناء مثبتة دون نطاقات إصدار في `package.json`، ويضمن `package-lock.json` تثبيت شجرة الاعتماديات كاملة.
 
+## ربط MCP واختباره
+
+افتح المشروع في Nexora واختر **ربط الذكاء الاصطناعي** من الإعدادات لإنشاء جلسة. في MCP Inspector شغّل `npx @modelcontextprotocol/inspector`، وافتح عنوان الواجهة الذي يطبعه، ثم أضف خادمًا بعيدًا بنقل HTTP/Streamable HTTP والصق رابط MCP الذي أنشأه التطبيق. اختبر استكشاف الأدوات ثم استدعِ `get_environment`؛ يجب أن يكون تبويب المشروع مفتوحًا ومتصلًا.
+
+بديل الترويسة للخادم نفسه هو `Authorization: Bearer <سر الجلسة>` مع عنوان Bearer الذي يعرضه التطبيق. **عامله زي كلمة مرور، متشاركوش، ألغِه بعد الاستخدام.** لا تحفظه في سجل الطرفية أو تذاكر الدعم. إذا حفظ Inspector الخادم في قائمته، احذف مدخله بعد الاختبار ثم ألغِ الجلسة من Nexora. يدعم الجسر سر الرابط افتراضيًا وBearer بديلًا، وليس OAuth في هذه المرحلة. تفاصيل Inspector الرسمية: [MCP Inspector](https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector) و[عميل الويب](https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector/web).
+
+للتحقق المحلي من قائمة الأدوات على كلا المسارين، شغّل `npm run worker:smoke`؛ يستخدم عميل MCP SDK و`wrangler dev` ويغلق خادم الاختبار عند الانتهاء. اختبارات Worker هي `npm run test:worker`، والتحقق من Worker `npm run typecheck:worker` و`npm run worker:build`.
+
 ## خدمة تحويل FBX
 
 الخدمة الاختيارية تحوّل GLB إلى FBX بواسطة Blender في وضع الخلفية. تقبل GLB حتى 25 MiB، وتحد عدد المهام المتزامنة، وترفض المراجع الخارجية داخل GLB. تُحذف ملفات المهمة تلقائيًا بعد 30 دقيقة من اكتمالها، ولا تسجل الخدمة محتوى الملفات. يمكن فرض مفتاح API اختياري عبر `CONVERTER_API_KEY`، كما تُقيّد الطلبات القادمة من المتصفح بقائمة أصول `CONVERTER_CORS_ORIGINS`.
