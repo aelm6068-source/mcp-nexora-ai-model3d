@@ -59,3 +59,8 @@
 - **المصادقة:** رابط MCP بسر 128 بت هو الخيار الافتراضي، وBearer على `/mcp/<sessionId>` بديل لنفس الجلسة. لا يُخزّن السر الخام في DO أو سجل التوجيه؛ تُخزن تجزئة SHA-256. يتلقى الواجهة مفتاح الإدارة عبر استجابة إنشاء جلسة فقط؛ سيبقى حفظه في الجلسة المؤقتة للمتصفح. صدر تحذير حرفي «عامله زي كلمة مرور، متشاركوش، ألغِه بعد الاستخدام». OAuth مع تسجيل Google مسجل كخطة لاحقة، وليس ضمن R/S/T الحالية.
 - **الاختبارات:** أُثبت `@modelcontextprotocol/sdk@1.32.2` و`miniflare@5.20261207.0`. اختبر عميل SDK ضد `wrangler dev` استكشاف الأدوات عبر مسار السر وعبر Bearer. يشرح [دليل MCP Inspector](https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector) تشغيل واجهة Inspector، ويشرح [دليل عميل الويب](https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector/web) شاشة Servers وإدارة قائمة الخوادم. اختبارات الجسر المحلية لا تعادل نشرًا حيًا؛ محاولة النشر الوحيدة ستنفذ بعد دفع المرحلة.
 - **مخرجات التحقق:** `npm run typecheck` و`npm run test:unit` (33) و`npm run test:worker` (4) و`npm run typecheck:worker` و`npm run worker:smoke` (8 أدوات، مساران) و`npm run worker:build` dry-run نجحت. حجم Worker المحاكى 916.53 KiB / 175.87 KiB gzip.
+
+
+### نتيجة النشر للمرحلة R
+
+بعد دفع commit `0174816` والوسم `stage-8a` والتحقق من البناء، نُفذت محاولة نشر واحدة عبر Wrangler. رفضت Cloudflare طلب مورد أسرار Worker برسالة `No access to the specified resource.`؛ لم ينتج Worker منشور أو رابط حي، ولم تُكرر المحاولة. يظل جسر MCP مقبولًا محليًا فقط. طُبقت قاعدة التوقف عند تعذر صلاحية النشر، ولم تبدأ مرحلتا S أو T.

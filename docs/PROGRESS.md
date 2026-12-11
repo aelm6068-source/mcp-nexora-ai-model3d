@@ -189,3 +189,8 @@
 **التحقق المحلي:** نجح `npm run typecheck`، و`npm run test:unit` (33/33)، و`npm run test:worker` (4/4)، و`npm run typecheck:worker`، و`npm run worker:smoke` (8 أدوات عبر طريقي السر وBearer)، و`npm run worker:build` (dry-run: ‏916.53 KiB، منها 175.87 KiB gzip). يعمل smoke test الآن على إيقاف شجرة Wrangler بعد النجاح. بُني التطبيق بعد تثبيت R للتحقق من معرف البناء. لم يحدث بعد نشر Cloudflare أو اختبار واجهة التطبيق الحية.
 
 **مراجع وقرارات:** سجل `docs/DECISIONS.md` مراجع Cloudflare وMCP وClaude وChatGPT وحدود SQLite وخطة OAuth اللاحقة مع تسجيل Google. اختير Miniflare مباشرةً للاختبارات بسبب تعارض peer dependency بين إضافة Cloudflare Vitest وVitest المثبتة في المشروع. انظر دليل [MCP Inspector](https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector) الرسمي.
+
+
+**الالتزام والوسم والبناء:** دُفع commit [`0174816`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/0174816) والوسم [`stage-8a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-8a) إلى `origin/main`؛ تحقق تطابق الفرع والوسم البعيدين. نجح `npm run build` بعد التثبيت وظهر معرّف البناء `0174816` في `dist`.
+
+**محاولة النشر الوحيدة:** بعد الدفع نُفذت محاولة واحدة لـ`wrangler deploy`؛ ردت Cloudflare: “No access to the specified resource.” عند مورد أسرار Worker. لم يُنشر العامل ولم تُكرر المحاولة. تنطبق قاعدة توقف المصادقة/الصلاحية، لذلك لم يبدأ S أو T. لم يتوفر رابط Worker حي.

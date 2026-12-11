@@ -101,3 +101,6 @@
 2026-12-12 | stage-8 R README | أضفت دليل MCP Inspector الرسمي وإرشادات عدم حفظ سر الجلسة وإلغاء الاتصال بعد الاستخدام.
 2026-12-12 | stage-8 R acceptance | نجح typecheck، وVitest ‏33/33، واختبار Worker ‏4/4، وtypecheck:worker، وsmoke لكلا مساري المصادقة (8 أدوات)، وworker:build dry-run ‏916.53 KiB / ‏175.87 KiB gzip.
 2026-12-12 | stage-8 R deploy | لم تُنفذ محاولة نشر Worker بعد؛ مقرر تنفيذ محاولة وحيدة بعد تثبيت المرحلة ودفعها.
+2026-12-12 | 0174816 stage-8a push | دُفع commit R والوسم stage-8a إلى origin؛ تطابق الفرع والوسم البعيدان، وظهر build id 0174816 بعد npm run build.
+2026-12-12 | stage-8a worker deploy | نُفذت محاولة Wrangler الوحيدة بعد الدفع؛ رفضت Cloudflare مورد أسرار Worker برسالة `No access to the specified resource.` لم ينشر Worker، ولم تُكرر المحاولة.
+2026-12-12 | stage-8a stop | أُوقفت المتابعة قبل S/T وفق شرط المستخدم عند فشل صلاحية النشر؛ لا يوجد رابط Worker منشور.
