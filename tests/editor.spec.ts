@@ -129,6 +129,8 @@ test("editor selection, properties, rename, hide, delete/undo, IndexedDB restore
     await page.reload();
     await expect(page.locator('.inspector-content [data-object-row="cube-a"] .object-name-text')).toHaveText("Renamed Cube");
     await expect(page.locator('.inspector-content [data-object-row="cube-a"]')).toHaveClass(/is-hidden/);
+    await page.locator('.inspector-content [data-action="toggle-object-visibility"][data-object-id="cube-a"]').click();
+    await expect(page.locator('.inspector-content [data-object-row="cube-a"]')).not.toHaveClass(/is-hidden/);
     await page.locator('.inspector-content [data-action="select-object"][data-object-id="cube-a"]').click();
     await expect(page.locator('.inspector-content input[data-transform-field="position"][data-axis="0"]')).toHaveValue("1.5");
     await expect(page.locator('.inspector-content input[data-material-field="roughness"]')).toHaveValue("0.4");
@@ -146,7 +148,7 @@ test("editor selection, properties, rename, hide, delete/undo, IndexedDB restore
     const glbJson = JSON.parse(bytes.toString("utf8", 20, 20 + jsonLength)) as { nodes?: Array<{ name?: string }> };
     const exportedNames = glbJson.nodes?.map((node) => node.name) ?? [];
     expect(exportedNames).toContain("Cube B");
-    expect(exportedNames).not.toContain("Renamed Cube");
+    expect(exportedNames).toContain("Renamed Cube");
   } finally {
     await context.close();
   }

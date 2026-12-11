@@ -135,7 +135,6 @@ const copy = {
     commandDocsLink: "توثيق الأوامر",
     commandDocsTitle: "توثيق محرك الأوامر",
     commandDocsIntro: "مخططات JSON Schema والأمثلة مولدة مباشرةً من مخططات التحقق المستخدمة في المحرك.",
-    commandEngineStage: "المرحلة 5 · محرك الأوامر",
     commandDocsLoading: "جارٍ تحميل مخططات الأوامر…",
     commandDocsLoadFailed: "تعذر تحميل مخططات الأوامر.",
     commandSchema: "مخطط JSON Schema",
@@ -145,8 +144,6 @@ const copy = {
     viewportLaterTitle: "مساحة التصميم جاهزة",
     viewportLaterDescription: "العارض ثلاثي الأبعاد غير متاح على هذا الجهاز.",
     viewportLabel: "عارض التصميم ثلاثي الأبعاد باستخدام WebGL 2",
-    stageFour: "المرحلة 4 · عارض WebGL2",
-    stageThree: "المرحلة 3 · الشاشات والإعدادات",
     emptyScene: "المشهد فارغ حاليًا",
     currentLevel: "مستوى المشروع",
     noProjectFound: "المشروع غير موجود على هذا الجهاز",
@@ -281,7 +278,6 @@ const copy = {
     commandDocsLink: "Command docs",
     commandDocsTitle: "Command engine documentation",
     commandDocsIntro: "JSON Schemas and examples are generated directly from the validation schemas used by the engine.",
-    commandEngineStage: "Stage 5 · Command engine",
     commandDocsLoading: "Loading command schemas…",
     commandDocsLoadFailed: "Command schemas could not be loaded.",
     commandSchema: "JSON Schema",
@@ -291,8 +287,6 @@ const copy = {
     viewportLaterTitle: "Design space is ready",
     viewportLaterDescription: "The 3D viewer is unavailable on this device.",
     viewportLabel: "3D design viewer using WebGL 2",
-    stageFour: "Stage 4 · WebGL2 viewer",
-    stageThree: "Stage 3 · Screens & settings",
     emptyScene: "The scene is currently empty",
     currentLevel: "Project level",
     noProjectFound: "Project not found on this device",
@@ -869,7 +863,9 @@ function runEditorCommand(input: unknown, actor: "user" | "console"): OperationR
     hiddenObjectIds = new Set([...hiddenObjectIds].filter((id) => nextIds.has(id)));
     if (lastStep?.objectId && nextIds.has(lastStep.objectId)) {
       selectedObjectId = lastStep.objectId;
-      activeInspectorTab = "properties";
+      if (!(actor === "user" && commandName === "rename" && activeInspectorTab === "scene")) {
+        activeInspectorTab = "properties";
+      }
     } else if (selectedObjectId && !nextIds.has(selectedObjectId)) {
       selectedObjectId = null;
     }
@@ -899,7 +895,7 @@ function runHistoryAction(direction: "undo" | "redo"): void {
 }
 
 function commitObjectPropertyChange(input: HTMLInputElement): void {
-  const id = input.dataset.objectId;
+  const id = input.dataset.objectId ?? input.dataset.objectNameId;
   if (!id || !activeEngine) return;
   const object = activeEngine.getScene().objects.find((item) => item.id === id);
   if (!object) return;
@@ -1024,8 +1020,8 @@ function renderProjectCard(project: Project): string {
       <div class="project-card-main">
         <div class="project-cube" aria-hidden="true">${icons.cube}</div>
         <div class="project-card-copy">
-          <h2><a href="#/design/${encodeURIComponent(project.id)}" aria-label="${t("openProject")}: ${projectName}">${projectName}</a></h2>
-          <div class="project-meta">${levelBadge(project.level)}<span class="project-updated"><span>${t("lastEdited")}</span><time datetime="${escapeHtml(project.updatedAt)}">${escapeHtml(formatDate(project.updatedAt))}</time></span></div>
+          <div class="project-card-title-row"><h2><a href="#/design/${encodeURIComponent(project.id)}" aria-label="${t("openProject")}: ${projectName}">${projectName}</a></h2>${levelBadge(project.level)}</div>
+          <div class="project-meta"><span class="project-updated"><span>${t("lastEdited")}</span><time datetime="${escapeHtml(project.updatedAt)}">${escapeHtml(formatDate(project.updatedAt))}</time></span></div>
         </div>
       </div>
       ${isConfirmingDelete
@@ -1064,7 +1060,7 @@ function renderCommandDocumentationScreen(): string {
   return `
     <main class="screen screen-command-docs">
       <a class="back-link" href="#/projects">${icons.arrow}<span>${t("backToProjects")}</span></a>
-      <section class="page-heading"><div class="page-heading-copy"><p class="eyebrow">NEXORA 3D · ${t("commandEngineStage")}</p><h1 class="command-docs-title">${t("commandDocsTitle")}</h1><p class="page-description">${t("commandDocsIntro")}</p></div></section>
+      <section class="page-heading"><div class="page-heading-copy"><p class="eyebrow">NEXORA 3D</p><h1 class="command-docs-title">${t("commandDocsTitle")}</h1><p class="page-description">${t("commandDocsIntro")}</p></div></section>
       <section class="command-environment" aria-labelledby="environment-heading"><h2 id="environment-heading">${t("environmentTitle")}</h2><p>${t("environmentDescription")}</p><code data-environment-signature>get_environment(engineOrScene, mode = "local")</code><p class="command-environment-modes"><span>${activeLocale === "ar" ? "الأوضاع" : "Modes"}:</span> <span data-environment-modes>local · guest · mcp</span></p></section>
       <p id="command-docs-loading" class="command-docs-status" role="status">${t("commandDocsLoading")}</p>
       <p id="command-docs-error" class="command-docs-status" role="alert" hidden>${t("commandDocsLoadFailed")}</p>
@@ -1111,7 +1107,7 @@ function renderNewProjectScreen(): string {
   return `
     <main class="screen screen-form">
       <a class="back-link" href="#/projects">${icons.arrow}<span>${t("backToProjects")}</span></a>
-      <section class="page-heading compact-heading"><div class="page-heading-copy"><p class="eyebrow">NEXORA 3D · ${t("stageThree")}</p><h1>${t("newProject")}</h1><p class="page-description">${t("recommendationNote")}</p></div></section>
+      <section class="page-heading compact-heading"><div class="page-heading-copy"><p class="eyebrow">NEXORA 3D</p><h1>${t("newProject")}</h1></div></section>
       <form class="project-form" id="project-form">
         <div class="project-name-field"><label class="field-label" for="project-name">${t("projectName")}</label>
         <input class="text-input" id="project-name" name="project-name" type="text" maxlength="60" required autocomplete="off" aria-describedby="project-name-help project-name-error" aria-invalid="${projectNameError !== null}" placeholder="${t("projectNamePlaceholder")}" />
@@ -1232,10 +1228,12 @@ function getViewportDiagnostics(): string {
     .map((element) => ({ element, rect: element.getBoundingClientRect() }))
     .filter(({ element, rect }) => {
       const style = window.getComputedStyle(element);
-      return rect.width > 0 && style.display !== "none" && style.visibility !== "hidden" && (rect.right > window.innerWidth || rect.left < 0);
+      if (element.closest(".debug-panel-backdrop")) return false;
+      return rect.width > 0 && style.display !== "none" && style.visibility !== "hidden"
+        && (rect.right > window.innerWidth + 1 || rect.left < -1 || element.scrollWidth > element.clientWidth + 1);
     })
     .slice(0, 5)
-    .map(({ element, rect }) => `- ${getElementSelector(element)} (left=${rect.left.toFixed(2)}, right=${rect.right.toFixed(2)})`);
+    .map(({ element, rect }) => `- ${getElementSelector(element)} (left=${rect.left.toFixed(2)}, right=${rect.right.toFixed(2)}, client=${element.clientWidth}, scroll=${element.scrollWidth})`);
 
   return [
     `window.innerWidth: ${window.innerWidth}`,
@@ -1250,7 +1248,7 @@ function getViewportDiagnostics(): string {
     `screen.width: ${window.screen.width}`,
     `screen.height: ${window.screen.height}`,
     `meta[name=viewport].content: ${viewportMeta?.content ?? "missing"}`,
-    "first 5 elements beyond viewport:",
+    "first 5 elements beyond the viewport or wider than their container:",
     ...(offenders.length > 0 ? offenders : [`- ${t("debugNoOverflow")}`]),
   ].join("\n");
 }

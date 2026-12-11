@@ -670,8 +670,21 @@ main,
   overflow-wrap: anywhere;
 }
 
+.project-card-title-row {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-card-title-row .level-badge {
+  flex: 0 0 auto;
+}
+
 .project-card h2 {
-  margin: 0 0 6px;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+  margin: 0;
   overflow: hidden;
   font-size: 16px;
   font-weight: 700;

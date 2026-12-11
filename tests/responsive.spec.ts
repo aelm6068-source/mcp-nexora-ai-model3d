@@ -34,15 +34,17 @@ async function expectNoHorizontalPageOverflow(page: Page) {
     documentWidth: document.documentElement.scrollWidth,
     documentClientWidth: document.documentElement.clientWidth,
     bodyWidth: document.body.scrollWidth,
+    bodyClientWidth: document.body.clientWidth,
     viewportWidth: window.innerWidth,
   }));
   expect(metrics.documentWidth, JSON.stringify(metrics)).toBe(metrics.documentClientWidth);
-  expect(metrics.bodyWidth, JSON.stringify(metrics)).toBeLessThanOrEqual(metrics.documentClientWidth);
+  expect(metrics.bodyWidth, JSON.stringify(metrics)).toBe(metrics.bodyClientWidth);
+  expect(metrics.bodyClientWidth, JSON.stringify(metrics)).toBe(metrics.documentClientWidth);
 }
 
 async function expectContainedLayout(page: Page) {
   const issues = await page.evaluate(() => {
-    const selector = ".topbar, .screen, .screen-design, .screen-command-docs, .command-doc-card, .command-environment, .design-workspace, .design-viewport, .design-inspector, .project-form, .settings-panel, .scene-tree, .scene-tree-row, .object-properties, .property-fieldset, .property-vector-grid, .command-console-panel, .activity-list";
+    const selector = ".topbar, .screen, .screen-design, .screen-command-docs, .command-doc-card, .command-environment, .page-heading-copy, .design-workspace, .design-viewport, .design-inspector, .project-form, .level-options, .level-option, .recommendation-card, .project-card, .project-card-title-row, .settings-panel, .scene-tree, .scene-tree-row, .object-properties, .property-fieldset, .property-vector-grid, .command-console-panel, .activity-list";
     return Array.from(document.querySelectorAll<HTMLElement>(selector))
       .filter((element) => {
         const style = getComputedStyle(element);
@@ -145,7 +147,7 @@ for (const viewport of viewports) {
       test(`layout ${viewport.name} · ${locale} · ${theme}`, async ({ browser }) => {
         const { context, page } = await createMobilePage(browser, viewport, locale, theme);
         try {
-          await page.goto("/");
+          await page.goto("/#/projects");
           await expect(page.locator("html")).toHaveAttribute("lang", locale);
           await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
           await expectNoHorizontalPageOverflow(page);
@@ -160,11 +162,16 @@ for (const viewport of viewports) {
 
           await page.goto("/#/new");
           await expect(page.locator("#project-name")).toBeVisible();
+          await expect(page.locator(".screen-form .page-heading-copy > .eyebrow")).toHaveText("NEXORA 3D");
+          await expect(page.locator(".screen-form")).not.toContainText(/Stage 3|المرحلة 3/);
+          await expect(page.locator(".recommendation-note")).toHaveCount(1);
+          await expect(page.locator(".page-heading-copy .page-description")).toHaveCount(0);
           await expectNoHorizontalPageOverflow(page);
           await expectContainedLayout(page);
           await page.locator("#project-name").fill("Nexora test model");
           await page.locator("#project-form button[type=submit]").click();
           await expect(page.locator(".screen-design")).toBeVisible();
+          expect(new URL(page.url()).hash).toMatch(/^#\/design\/[^/]+$/);
           await expect(page.locator(".design-title-row h1")).toHaveCount(0);
           await expect(page.locator(".topbar-title")).toHaveText("Nexora test model");
           await expectNoHorizontalPageOverflow(page);
@@ -222,6 +229,23 @@ for (const viewport of viewports) {
           expect(settings.left).toBeGreaterThanOrEqual(-1);
           expect(settings.right).toBeLessThanOrEqual(viewport.width + 1);
           expect(settings.scrollWidth).toBeLessThanOrEqual(settings.clientWidth + 1);
+
+          await page.goto("/#/projects");
+          await expect(page.locator(".screen-projects")).toBeVisible();
+          const titleRow = page.locator(".project-card-title-row");
+          await expect(titleRow).toBeVisible();
+          const titleRowGeometry = await titleRow.evaluate((element) => {
+            const title = element.querySelector("h2")!.getBoundingClientRect();
+            const badge = element.querySelector(".level-badge")!.getBoundingClientRect();
+            return {
+              sameRow: Math.max(title.top, badge.top) < Math.min(title.bottom, badge.bottom),
+              separate: title.right <= badge.left + 1 || badge.right <= title.left + 1,
+            };
+          });
+          expect(titleRowGeometry.sameRow).toBe(true);
+          expect(titleRowGeometry.separate).toBe(true);
+          await expectNoHorizontalPageOverflow(page);
+          await expectContainedLayout(page);
         } finally {
           await context.close();
         }
@@ -229,6 +253,46 @@ for (const viewport of viewports) {
     }
   }
 }
+
+test("new-project diagnostics catch viewport shrink or hidden horizontal overflow", async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 800 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2,
+  });
+  await context.addInitScript(() => {
+    localStorage.setItem("nexora-locale", "ar");
+    localStorage.setItem("nexora-theme", "coral");
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto("/?debug=1#/new");
+    const report = page.locator("#debug-report");
+    await expect(report).toBeVisible();
+    await expect(report).toContainText("document.documentElement.scrollWidth: 360");
+    await expect(report).toContainText("document.documentElement.clientWidth: 360");
+    await expect(report).toContainText("- لا توجد عناصر متجاوزة.");
+    const metrics = await page.evaluate(() => ({
+      visualScale: window.visualViewport?.scale ?? null,
+      documentWidth: document.documentElement.scrollWidth,
+      documentClientWidth: document.documentElement.clientWidth,
+      bodyWidth: document.body.scrollWidth,
+      bodyClientWidth: document.body.clientWidth,
+      headingFontSize: getComputedStyle(document.querySelector(".screen-form h1")!).fontSize,
+      logoMarkWidth: document.querySelector(".brand-mark")!.getBoundingClientRect().width,
+      formWidth: document.querySelector(".project-form")!.getBoundingClientRect().width,
+    }));
+    expect(metrics.visualScale).toBe(1);
+    expect(metrics.documentWidth).toBe(metrics.documentClientWidth);
+    expect(metrics.bodyWidth).toBe(metrics.bodyClientWidth);
+    expect(metrics.headingFontSize).toBe("24px");
+    expect(metrics.logoMarkWidth).toBe(28);
+    expect(metrics.formWidth).toBeLessThanOrEqual(360);
+  } finally {
+    await context.close();
+  }
+});
 
 test("project name survives IME composition and ordinary text entry; trim and length errors are explicit", async ({ browser }) => {
   const context = await browser.newContext({
