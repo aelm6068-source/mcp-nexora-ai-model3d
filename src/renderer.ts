@@ -1,9 +1,13 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
+import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/addons/shaders/FXAAShader.js";
+import type { DesignViewportBridge } from "./design-bridge";
+import type { SceneObjectData, Transform } from "./engine/schemas";
 import { emptyMetrics, getViewportMetrics, updateViewportMetrics, type ViewportMetrics } from "./renderer-metrics";
 
 let activeViewport: DesignViewport | null = null;
@@ -17,6 +21,39 @@ function readCssColor(host: HTMLElement, property: string, fallback: string): TH
   }
 }
 
+function cloneTransform(object: THREE.Object3D): Transform {
+  return {
+    position: [object.position.x, object.position.y, object.position.z],
+    rotation: [
+      THREE.MathUtils.radToDeg(object.rotation.x),
+      THREE.MathUtils.radToDeg(object.rotation.y),
+      THREE.MathUtils.radToDeg(object.rotation.z),
+    ],
+    scale: [object.scale.x, object.scale.y, object.scale.z],
+  };
+}
+
+function setMeshTransform(mesh: THREE.Mesh, transform: Transform): void {
+  mesh.position.set(...transform.position);
+  mesh.rotation.set(
+    THREE.MathUtils.degToRad(transform.rotation[0]),
+    THREE.MathUtils.degToRad(transform.rotation[1]),
+    THREE.MathUtils.degToRad(transform.rotation[2]),
+  );
+  mesh.scale.set(...transform.scale);
+}
+
+function createGeometry(primitive: SceneObjectData["primitive"]): THREE.BufferGeometry {
+  switch (primitive) {
+    case "cube": return new THREE.BoxGeometry(1, 1, 1);
+    case "sphere": return new THREE.SphereGeometry(0.5, 32, 16);
+    case "cylinder": return new THREE.CylinderGeometry(0.5, 0.5, 1, 32, 1, false);
+    case "cone": return new THREE.ConeGeometry(0.5, 1, 32, 1);
+    case "plane": return new THREE.PlaneGeometry(1, 1);
+    case "torus": return new THREE.TorusGeometry(0.5, 0.2, 8, 12);
+  }
+}
+
 class DesignViewport {
   private canvas: HTMLCanvasElement | null = null;
   private host: HTMLElement | null = null;
@@ -25,15 +62,23 @@ class DesignViewport {
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private controls: OrbitControls | null = null;
+  private transformControls: TransformControls | null = null;
   private grid: THREE.GridHelper | null = null;
   private composer: EffectComposer | null = null;
   private fxaaPass: ShaderPass | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  private readonly meshes = new Map<string, THREE.Mesh>();
+  private bridge: DesignViewportBridge | null = null;
   private renderScheduled = false;
   private lastRenderAt = 0;
   private fpsResetTimer: number | null = null;
   private contextLost = false;
   private hasMsaa = false;
+  private pointerStart: { x: number; y: number } | null = null;
+  private transformPointer = false;
+  private transformStart: Transform | null = null;
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointer = new THREE.Vector2();
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
     this.contextLost = true;
@@ -42,14 +87,64 @@ class DesignViewport {
   private readonly handleContextRestored = (): void => {
     this.contextLost = false;
     this.resize();
+    this.syncSceneObjects();
     this.showStatus(this.localized("تمت استعادة العارض.", "The 3D viewer has recovered."));
     window.setTimeout(() => {
       if (!this.contextLost) this.showStatus("");
     }, 1800);
     this.scheduleRender();
   };
+  private readonly handlePointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    this.pointerStart = { x: event.clientX, y: event.clientY };
+  };
+  private readonly handlePointerUp = (event: PointerEvent): void => {
+    const start = this.pointerStart;
+    this.pointerStart = null;
+    if (!start || this.transformPointer || !this.canvas || !this.camera || !this.bridge) {
+      this.transformPointer = false;
+      return;
+    }
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return;
+    const bounds = this.canvas.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0) return;
+    this.pointer.set(
+      ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+      -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObjects(Array.from(this.meshes.values()).filter((mesh) => mesh.visible), false);
+    const id = hits[0]?.object.userData["objectId"];
+    this.bridge.onSelect(typeof id === "string" ? id : null);
+  };
+  private readonly handlePointerCancel = (): void => {
+    this.pointerStart = null;
+    this.transformPointer = false;
+  };
+  private readonly handleDraggingChanged = (event: { value: unknown }): void => {
+    if (this.controls) this.controls.enabled = !Boolean(event.value);
+  };
+  private readonly handleTransformMouseDown = (): void => {
+    const selectedId = this.bridge?.selectedId;
+    const mesh = selectedId ? this.meshes.get(selectedId) : undefined;
+    this.transformPointer = true;
+    this.transformStart = mesh ? cloneTransform(mesh) : null;
+  };
+  private readonly handleTransformMouseUp = (): void => {
+    const selectedId = this.bridge?.selectedId;
+    const mesh = selectedId ? this.meshes.get(selectedId) : undefined;
+    const before = this.transformStart;
+    this.transformStart = null;
+    if (!selectedId || !mesh || !before || !this.bridge) return;
+    const after = cloneTransform(mesh);
+    if (before.position.every((value, index) => Math.abs(value - after.position[index]!) < 1e-5)
+      && before.rotation.every((value, index) => Math.abs(value - after.rotation[index]!) < 1e-4)
+      && before.scale.every((value, index) => Math.abs(value - after.scale[index]!) < 1e-5)) return;
+    this.bridge.onTransformCommit(selectedId, after);
+  };
 
-  mount(host: HTMLElement): void {
+  mount(host: HTMLElement, bridge: DesignViewportBridge): void {
+    this.bridge = bridge;
     const nextStatus = host.parentElement?.querySelector<HTMLElement>(".viewport-status") ?? null;
     if (this.host !== host) {
       this.resizeObserver?.disconnect();
@@ -63,7 +158,16 @@ class DesignViewport {
       this.status = nextStatus;
     }
     this.applyTheme(host);
+    this.syncSceneObjects();
+    this.syncSelectionAndTool();
     this.resize();
+    this.scheduleRender();
+  }
+
+  update(bridge: DesignViewportBridge): void {
+    this.bridge = bridge;
+    this.syncSceneObjects();
+    this.syncSelectionAndTool();
     this.scheduleRender();
   }
 
@@ -72,11 +176,18 @@ class DesignViewport {
     this.resizeObserver = null;
     this.controls?.dispose();
     this.controls = null;
+    this.transformControls?.dispose();
+    this.transformControls = null;
     if (this.canvas) {
+      this.canvas.removeEventListener("pointerdown", this.handlePointerDown);
+      this.canvas.removeEventListener("pointerup", this.handlePointerUp);
+      this.canvas.removeEventListener("pointercancel", this.handlePointerCancel);
       this.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
       this.canvas.removeEventListener("webglcontextrestored", this.handleContextRestored);
       this.canvas.remove();
     }
+    for (const mesh of this.meshes.values()) this.disposeMesh(mesh);
+    this.meshes.clear();
     this.composer?.dispose();
     this.composer = null;
     this.fxaaPass = null;
@@ -92,11 +203,28 @@ class DesignViewport {
     this.canvas = null;
     this.host = null;
     this.status = null;
+    this.bridge = null;
     this.lastRenderAt = 0;
     this.contextLost = false;
     if (this.fpsResetTimer !== null) window.clearTimeout(this.fpsResetTimer);
     this.fpsResetTimer = null;
     updateViewportMetrics({ ...emptyMetrics });
+  }
+
+  async exportGlb(): Promise<void> {
+    const exportScene = new THREE.Scene();
+    for (const mesh of this.meshes.values()) {
+      if (mesh.visible) exportScene.add(mesh.clone());
+    }
+    const result = await new GLTFExporter().parseAsync(exportScene, { binary: true, onlyVisible: true });
+    if (!(result instanceof ArrayBuffer)) throw new Error("The GLB exporter did not return binary data.");
+    const blob = new Blob([result], { type: "model/gltf-binary" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "nexora-scene.glb";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   private initialize(): boolean {
@@ -120,7 +248,7 @@ class DesignViewport {
       });
     } catch {
       this.canvas = canvas;
-      this.showStatus(this.localized("هذا المتصفح أو الجهاز لا يدعم WebGL 2 المطلوب للعارض ثلاثي الأبعاد.", "This browser or device does not support the WebGL 2 required by the 3D viewer."));
+      this.showStatus(this.localized("هذا المتصفح أو الجهاز لا يدعم WebGL 2 المطلوب للعارض ثلاثي الأبعاد.", "This browser or device does not support WebGL 2 required by the 3D viewer."));
       updateViewportMetrics({ ...emptyMetrics });
       return false;
     }
@@ -165,6 +293,19 @@ class DesignViewport {
     controls.addEventListener("change", this.scheduleRender);
     this.controls = controls;
 
+    const transformControls = new TransformControls(camera, canvas);
+    transformControls.setSize(matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0 ? 0.85 : 0.75);
+    transformControls.setSpace("world");
+    transformControls.addEventListener("dragging-changed", this.handleDraggingChanged);
+    transformControls.addEventListener("change", this.scheduleRender);
+    transformControls.addEventListener("mouseDown", this.handleTransformMouseDown);
+    transformControls.addEventListener("mouseUp", this.handleTransformMouseUp);
+    scene.add(transformControls.getHelper());
+    this.transformControls = transformControls;
+
+    canvas.addEventListener("pointerdown", this.handlePointerDown);
+    canvas.addEventListener("pointerup", this.handlePointerUp);
+    canvas.addEventListener("pointercancel", this.handlePointerCancel);
     canvas.addEventListener("webglcontextlost", this.handleContextLost, false);
     canvas.addEventListener("webglcontextrestored", this.handleContextRestored, false);
 
@@ -179,6 +320,66 @@ class DesignViewport {
 
     host.append(canvas);
     return true;
+  }
+
+  private syncSceneObjects(): void {
+    const scene = this.scene;
+    const bridge = this.bridge;
+    if (!scene || !bridge) return;
+    const incomingIds = new Set(bridge.objects.map((object) => object.id));
+    for (const [id, mesh] of this.meshes) {
+      if (incomingIds.has(id)) continue;
+      scene.remove(mesh);
+      this.disposeMesh(mesh);
+      this.meshes.delete(id);
+    }
+    for (const object of bridge.objects) {
+      let mesh = this.meshes.get(object.id);
+      if (!mesh) {
+        mesh = new THREE.Mesh(createGeometry(object.primitive), new THREE.MeshStandardMaterial({
+          color: object.material.color,
+          metalness: object.material.metalness,
+          roughness: object.material.roughness,
+        }));
+        mesh.name = object.name;
+        mesh.userData["objectId"] = object.id;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        this.meshes.set(object.id, mesh);
+        scene.add(mesh);
+      }
+      mesh.name = object.name;
+      mesh.visible = !bridge.hiddenIds.has(object.id);
+      setMeshTransform(mesh, object.transform);
+      const material = mesh.material;
+      if (material instanceof THREE.MeshStandardMaterial) {
+        material.color.set(object.material.color);
+        material.metalness = object.material.metalness;
+        material.roughness = object.material.roughness;
+      }
+    }
+    if (bridge.selectedId && bridge.hiddenIds.has(bridge.selectedId)) bridge.onSelect(null);
+  }
+
+  private syncSelectionAndTool(): void {
+    const controls = this.transformControls;
+    const bridge = this.bridge;
+    if (!controls || !bridge) return;
+    const selected = bridge.selectedId ? this.meshes.get(bridge.selectedId) : undefined;
+    if (selected && selected.visible) controls.attach(selected);
+    else controls.detach();
+    if (bridge.tool === "select") controls.detach();
+    else controls.setMode(bridge.tool === "move" ? "translate" : bridge.tool);
+    if (this.canvas) {
+      this.canvas.dataset.selectedObjectId = selected?.visible ? bridge.selectedId ?? "" : "";
+      this.canvas.dataset.transformMode = bridge.tool === "move" ? "translate" : bridge.tool;
+    }
+  }
+
+  private disposeMesh(mesh: THREE.Mesh): void {
+    mesh.geometry.dispose();
+    if (Array.isArray(mesh.material)) mesh.material.forEach((material) => material.dispose());
+    else mesh.material.dispose();
   }
 
   private applyTheme(host: HTMLElement): void {
@@ -280,9 +481,7 @@ class DesignViewport {
     }
     if (this.fpsResetTimer !== null) window.clearTimeout(this.fpsResetTimer);
     this.fpsResetTimer = window.setTimeout(() => {
-      if (this.lastRenderAt === end) {
-        updateViewportMetrics({ ...getViewportMetrics(), fps: 0 });
-      }
+      if (this.lastRenderAt === end) updateViewportMetrics({ ...getViewportMetrics(), fps: 0 });
     }, 1100);
   }
 
@@ -297,9 +496,18 @@ class DesignViewport {
   }
 }
 
-export function mountDesignViewport(host: HTMLElement): void {
+export function mountDesignViewport(host: HTMLElement, bridge: DesignViewportBridge): void {
   if (!activeViewport) activeViewport = new DesignViewport();
-  activeViewport.mount(host);
+  activeViewport.mount(host, bridge);
+}
+
+export function updateDesignViewport(bridge: DesignViewportBridge): void {
+  activeViewport?.update(bridge);
+}
+
+export async function exportDesignGlb(): Promise<void> {
+  if (!activeViewport) throw new Error("The 3D scene is not ready yet.");
+  await activeViewport.exportGlb();
 }
 
 export function disposeDesignViewport(): void {

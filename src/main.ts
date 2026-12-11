@@ -1,6 +1,10 @@
 import "./styles.css";
 import { getViewportMetrics } from "./renderer-metrics";
 import { LEVEL_LIMITS, QUALITY_LEVELS, type QualityLevel } from "./engine/limits";
+import { CommandEngine, type OperationResult } from "./engine/engine";
+import type { Material, Transform } from "./engine/schemas";
+import type { DesignViewportBridge, EditorTool } from "./design-bridge";
+import { deleteStoredDesign, readStoredDesign, writeStoredDesign, type StoredDesign, type StoredProjectMetadata } from "./design-storage";
 
 type ThemeId = "coral" | "paper" | "sun" | "night";
 type Locale = "ar" | "en";
@@ -154,6 +158,43 @@ const copy = {
     close: "إغلاق",
     sceneTab: "المشهد",
     propertiesTab: "الخصائص",
+    objects: "المجسمات",
+    objectName: "اسم المجسم",
+    hideObject: "إخفاء المجسم",
+    showObject: "إظهار المجسم",
+    deleteObject: "حذف المجسم",
+    noSelection: "اختر مجسمًا من الشجرة أو مساحة العرض.",
+    transform: "التحويل",
+    position: "الموضع",
+    rotation: "الدوران (درجة)",
+    scale: "المقياس",
+    material: "الخامة",
+    color: "اللون",
+    metalness: "المعدنية",
+    roughness: "الخشونة",
+    sceneUsage: "مثلثات المشهد",
+    commandConsole: "وحدة الأوامر",
+    openCommandConsole: "فتح وحدة الأوامر",
+    closeCommandConsole: "إغلاق وحدة الأوامر",
+    runCommand: "تنفيذ JSON",
+    commandJsonLabel: "أمر JSON أو batch",
+    activityLog: "سجل النشاط",
+    activityEmpty: "لا توجد أوامر منفذة بعد.",
+    actorUser: "المستخدم",
+    actorConsole: "وحدة الأوامر",
+    commandSucceeded: "تم تنفيذ الأمر.",
+    undo: "تراجع",
+    redo: "إعادة",
+    undoUnavailable: "لا يوجد إجراء للتراجع عنه.",
+    invalidJson: "تعذر قراءة JSON",
+    exportGlb: "تصدير GLB",
+    exportComplete: "تم تصدير ملف GLB.",
+    exportFailed: "تعذر تصدير GLB.",
+    selectTool: "تحديد",
+    moveTool: "تحريك",
+    rotateTool: "تدوير",
+    scaleTool: "تحجيم",
+    localSaveFailed: "تعذر حفظ المشهد محليًا؛ تحقق من مساحة المتصفح.",
   },
   en: {
     documentTitle: "Nexora 3D — Design workspace",
@@ -263,6 +304,43 @@ const copy = {
     close: "Close",
     sceneTab: "Scene",
     propertiesTab: "Properties",
+    objects: "Objects",
+    objectName: "Object name",
+    hideObject: "Hide object",
+    showObject: "Show object",
+    deleteObject: "Delete object",
+    noSelection: "Select an object from the tree or viewport.",
+    transform: "Transform",
+    position: "Position",
+    rotation: "Rotation (degrees)",
+    scale: "Scale",
+    material: "Material",
+    color: "Color",
+    metalness: "Metalness",
+    roughness: "Roughness",
+    sceneUsage: "Scene triangles",
+    commandConsole: "Command console",
+    openCommandConsole: "Open command console",
+    closeCommandConsole: "Close command console",
+    runCommand: "Run JSON",
+    commandJsonLabel: "JSON command or batch",
+    activityLog: "Activity log",
+    activityEmpty: "No commands have run yet.",
+    actorUser: "User",
+    actorConsole: "Command console",
+    commandSucceeded: "Command completed.",
+    undo: "Undo",
+    redo: "Redo",
+    undoUnavailable: "There is no action to undo.",
+    invalidJson: "Could not parse JSON",
+    exportGlb: "Export GLB",
+    exportComplete: "GLB file exported.",
+    exportFailed: "Could not export GLB.",
+    selectTool: "Select",
+    moveTool: "Move",
+    rotateTool: "Rotate",
+    scaleTool: "Scale",
+    localSaveFailed: "Could not save the scene locally; check browser storage space.",
   },
 } as const;
 type CopyKey = keyof (typeof copy)["en"];
@@ -309,8 +387,11 @@ function mountCurrentDesignViewport(): void {
       module.disposeDesignViewport();
       return;
     }
+    const project = getProject(route.id);
+    if (!project) return;
+    ensureDesignSession(project);
     const host = app?.querySelector<HTMLElement>(".viewport-host");
-    if (host) module.mountDesignViewport(host);
+    if (host) module.mountDesignViewport(host, designBridge());
   }).catch(() => {
     const status = app?.querySelector<HTMLElement>(".viewport-status");
     if (status) {
@@ -452,6 +533,18 @@ let projectNameError: "required" | "tooLong" | null = null;
 let draftProjectLevel: QualityLevel;
 let storageWarning = false;
 let activeInspectorTab: "scene" | "properties" = "scene";
+let activeDesignId: string | null = null;
+let activeEngine: CommandEngine | null = null;
+let selectedObjectId: string | null = null;
+let hiddenObjectIds = new Set<string>();
+let activeTool: EditorTool = "select";
+let activityLog: Array<{ id: number; command: string; actor: "user" | "console"; success: boolean }> = [];
+let activitySequence = 0;
+let commandConsoleOpen = false;
+let commandConsoleDraft = '{"command":"add_primitive","primitive":"cube","name":"Cube"}';
+let commandConsoleFeedback = "";
+let persistenceWarning = false;
+let designLoadInProgress: string | null = null;
 let deferredInstallPrompt: InstallPromptEvent | null = null;
 let pwaRegistration: ServiceWorkerRegistration | null = null;
 let updateAvailable = false;
@@ -664,6 +757,242 @@ function getProject(id: string): Project | undefined {
   return projects.find((project) => project.id === id);
 }
 
+function designBridge(): DesignViewportBridge {
+  return {
+    objects: activeEngine?.getScene().objects ?? [],
+    selectedId: selectedObjectId,
+    hiddenIds: hiddenObjectIds,
+    tool: activeTool,
+    onSelect: (id) => {
+      selectedObjectId = id;
+      if (id) activeInspectorTab = "properties";
+      render();
+    },
+    onTransformCommit: (id, transform) => {
+      runEditorCommand({ command: "set_transform", id, transform }, "user");
+    },
+  };
+}
+
+function ensureDesignSession(project: Project): void {
+  if (activeDesignId === project.id && activeEngine) return;
+  activeDesignId = project.id;
+  activeEngine = new CommandEngine(project.level);
+  selectedObjectId = null;
+  hiddenObjectIds = new Set();
+  activeTool = "select";
+  activityLog = [];
+  commandConsoleFeedback = "";
+  persistenceWarning = false;
+  designLoadInProgress = project.id;
+
+  void readStoredDesign(project.id).then((stored) => {
+    const route = getRoute();
+    if (activeDesignId !== project.id || route.kind !== "design" || route.id !== project.id) return;
+    if (stored) {
+      try {
+        if (stored.schemaVersion !== 1 || stored.id !== project.id || stored.scene.level !== project.level) {
+          throw new TypeError("The saved project metadata does not match this project.");
+        }
+        activeEngine = CommandEngine.fromState(stored.scene);
+        hiddenObjectIds = new Set(stored.hiddenIds.filter((id) => activeEngine?.getScene().objects.some((object) => object.id === id)));
+      } catch {
+        activeEngine = new CommandEngine(project.level);
+        hiddenObjectIds = new Set();
+        persistenceWarning = true;
+      }
+    }
+    designLoadInProgress = null;
+    if (!stored || persistenceWarning) persistActiveDesign();
+    render();
+  }).catch(() => {
+    const route = getRoute();
+    if (activeDesignId !== project.id || route.kind !== "design" || route.id !== project.id) return;
+    designLoadInProgress = null;
+    persistenceWarning = true;
+    render();
+  });
+}
+
+function persistActiveDesign(): void {
+  const id = activeDesignId;
+  const engine = activeEngine;
+  const project = id ? getProject(id) : undefined;
+  if (!id || !engine || !project || designLoadInProgress === id) return;
+  const updatedProject: Project = { ...project, updatedAt: new Date().toISOString() };
+  projects = projects.map((item) => item.id === id ? updatedProject : item);
+  saveProjects();
+  const record: StoredDesign = {
+    id,
+    schemaVersion: 1,
+    project: updatedProject as StoredProjectMetadata,
+    scene: engine.getScene(),
+    hiddenIds: [...hiddenObjectIds],
+    savedAt: new Date().toISOString(),
+  };
+  void writeStoredDesign(record).then(() => {
+    if (activeDesignId === id && persistenceWarning) {
+      persistenceWarning = false;
+      render();
+    }
+  }).catch(() => {
+    if (activeDesignId === id) {
+      persistenceWarning = true;
+      render();
+    }
+  });
+}
+
+function addActivity(command: string, actor: "user" | "console", success: boolean): void {
+  activityLog = [{ id: ++activitySequence, command, actor, success }, ...activityLog].slice(0, 20);
+}
+
+function operationCommandName(input: unknown): string {
+  if (!input || typeof input !== "object" || !("command" in input)) return "invalid command";
+  const command = (input as { command?: unknown }).command;
+  return typeof command === "string" ? command : "invalid command";
+}
+
+function runEditorCommand(input: unknown, actor: "user" | "console"): OperationResult | null {
+  if (!activeEngine || !activeDesignId) return null;
+  if (designLoadInProgress === activeDesignId) {
+    commandConsoleFeedback = activeLocale === "ar" ? "انتظر اكتمال استعادة المشروع قبل تنفيذ الأوامر." : "Wait for the project to finish loading before running commands.";
+    render();
+    return null;
+  }
+  const result = activeEngine.execute(input);
+  const commandName = operationCommandName(input);
+  addActivity(commandName, actor, result.ok);
+  if (result.ok) {
+    const lastStep = result.steps[result.steps.length - 1];
+    const nextIds = new Set(result.scene.objects.map((object) => object.id));
+    hiddenObjectIds = new Set([...hiddenObjectIds].filter((id) => nextIds.has(id)));
+    if (lastStep?.objectId && nextIds.has(lastStep.objectId)) {
+      selectedObjectId = lastStep.objectId;
+      activeInspectorTab = "properties";
+    } else if (selectedObjectId && !nextIds.has(selectedObjectId)) {
+      selectedObjectId = null;
+    }
+    commandConsoleFeedback = actor === "console" ? t("commandSucceeded") : "";
+    persistActiveDesign();
+  } else {
+    commandConsoleFeedback = result.error.message;
+  }
+  render();
+  return result;
+}
+
+function runHistoryAction(direction: "undo" | "redo"): void {
+  if (!activeEngine) return;
+  const result = direction === "undo" ? activeEngine.undo() : activeEngine.redo();
+  addActivity(direction, "user", result.ok);
+  if (!result.ok) {
+    commandConsoleFeedback = t("undoUnavailable");
+  } else {
+    const existing = new Set(result.scene.objects.map((object) => object.id));
+    hiddenObjectIds = new Set([...hiddenObjectIds].filter((id) => existing.has(id)));
+    if (selectedObjectId && !existing.has(selectedObjectId)) selectedObjectId = null;
+    persistActiveDesign();
+    commandConsoleFeedback = direction === "undo" ? t("undo") : t("redo");
+  }
+  render();
+}
+
+function commitObjectPropertyChange(input: HTMLInputElement): void {
+  const id = input.dataset.objectId;
+  if (!id || !activeEngine) return;
+  const object = activeEngine.getScene().objects.find((item) => item.id === id);
+  if (!object) return;
+
+  if (input.dataset.objectNameId) {
+    runEditorCommand({ command: "rename", id, name: input.value.trim() }, "user");
+    return;
+  }
+
+  const transformField = input.dataset.transformField;
+  if (transformField === "position" || transformField === "rotation" || transformField === "scale") {
+    const axis = Number(input.dataset.axis);
+    const value = input.valueAsNumber;
+    if (!Number.isInteger(axis) || axis < 0 || axis > 2 || !Number.isFinite(value)) {
+      commandConsoleFeedback = activeLocale === "ar" ? "أدخل قيمة رقمية صالحة." : "Enter a valid number.";
+      render();
+      return;
+    }
+    const transform: Transform = {
+      position: [...object.transform.position],
+      rotation: [...object.transform.rotation],
+      scale: [...object.transform.scale],
+    };
+    transform[transformField][axis] = value;
+    runEditorCommand({ command: "set_transform", id, transform }, "user");
+    return;
+  }
+
+  const materialField = input.dataset.materialField;
+  if (materialField === "color" || materialField === "metalness" || materialField === "roughness") {
+    const material: Material = { ...object.material };
+    if (materialField === "color") material.color = input.value;
+    else {
+      const value = input.valueAsNumber;
+      if (!Number.isFinite(value)) {
+        commandConsoleFeedback = activeLocale === "ar" ? "أدخل قيمة رقمية صالحة." : "Enter a valid number.";
+        render();
+        return;
+      }
+      material[materialField] = value;
+    }
+    runEditorCommand({ command: "set_material", id, material }, "user");
+  }
+}
+
+function renderSceneTree(): string {
+  const scene = activeEngine?.getScene();
+  const summary = activeEngine?.getSummary();
+  if (!scene || !summary || scene.objects.length === 0) {
+    return `<div class="inspector-empty"><div class="inspector-empty-mark" aria-hidden="true">${icons.polyhedron}</div><p>${t("emptyScene")}</p></div><p class="scene-usage" data-scene-usage>${t("sceneUsage")}: 0 / ${numberFormat(summary?.limits.sceneTriangles ?? 0)}</p>`;
+  }
+  const rows = scene.objects.map((object) => {
+    const hidden = hiddenObjectIds.has(object.id);
+    const selected = selectedObjectId === object.id;
+    const objectId = escapeHtml(object.id);
+    return `<li class="scene-tree-row ${selected ? "is-selected" : ""} ${hidden ? "is-hidden" : ""}" role="treeitem" aria-selected="${selected}" data-object-row="${objectId}"><button class="object-select" type="button" data-action="select-object" data-object-id="${objectId}" aria-pressed="${selected}"><span class="object-kind" aria-hidden="true">◇</span><span class="object-name-text">${escapeHtml(object.name)}</span><small>${escapeHtml(object.primitive)}</small></button><button class="object-visibility" type="button" data-action="toggle-object-visibility" data-object-id="${objectId}" aria-label="${hidden ? t("showObject") : t("hideObject")}: ${escapeHtml(object.name)}" aria-pressed="${hidden}">${hidden ? "◉" : "◎"}</button><button class="object-delete" type="button" data-action="delete-object" data-object-id="${objectId}" aria-label="${t("deleteObject")}: ${escapeHtml(object.name)}">×</button><label class="visually-hidden" for="rename-${objectId}">${t("objectName")}</label><input id="rename-${objectId}" class="object-rename-input" type="text" maxlength="60" value="${escapeHtml(object.name)}" data-object-name-id="${objectId}" aria-label="${t("objectName")}: ${escapeHtml(object.name)}" /></li>`;
+  }).join("");
+  return `<ul class="scene-tree" role="tree" aria-label="${t("sceneTab")}">${rows}</ul><p class="scene-usage" data-scene-usage>${t("sceneUsage")}: ${numberFormat(summary.sceneTriangles)} / ${numberFormat(summary.limits.sceneTriangles)}</p>`;
+}
+
+function renderVectorFields(label: string, value: readonly number[], field: "position" | "rotation" | "scale", objectId: string): string {
+  const axes = ["X", "Y", "Z"] as const;
+  return `<fieldset class="property-fieldset"><legend>${label}</legend><div class="property-vector-grid">${value.map((coordinate, index) => `<label class="property-number-field"><span>${axes[index]}</span><input type="number" inputmode="decimal" step="${field === "rotation" ? "1" : field === "scale" ? "0.1" : "0.1"}" value="${Number(coordinate.toFixed(4))}" data-object-id="${escapeHtml(objectId)}" data-transform-field="${field}" data-axis="${index}" aria-label="${label} ${axes[index]}" /></label>`).join("")}</div></fieldset>`;
+}
+
+function renderSelectedProperties(project: Project): string {
+  const object = activeEngine?.getScene().objects.find((item) => item.id === selectedObjectId);
+  if (!object) return `<div class="inspector-empty"><p>${t("noSelection")}</p></div>`;
+  const objectId = escapeHtml(object.id);
+  const material: Material = object.material;
+  return `<form class="object-properties" aria-label="${t("propertiesTab")}" onsubmit="return false"><h3>${escapeHtml(object.name)}</h3><fieldset class="property-fieldset"><legend>${t("transform")}</legend>${renderVectorFields(t("position"), object.transform.position, "position", objectId)}${renderVectorFields(t("rotation"), object.transform.rotation, "rotation", objectId)}${renderVectorFields(t("scale"), object.transform.scale, "scale", objectId)}</fieldset><fieldset class="property-fieldset"><legend>${t("material")}</legend><label class="property-color-field"><span>${t("color")}</span><input type="color" value="${escapeHtml(material.color)}" data-object-id="${objectId}" data-material-field="color" aria-label="${t("color")}" /></label><label class="property-number-field property-range-field"><span>${t("metalness")}</span><input type="number" inputmode="decimal" min="0" max="1" step="0.05" value="${material.metalness}" data-object-id="${objectId}" data-material-field="metalness" aria-label="${t("metalness")}" /></label><label class="property-number-field property-range-field"><span>${t("roughness")}</span><input type="number" inputmode="decimal" min="0" max="1" step="0.05" value="${material.roughness}" data-object-id="${objectId}" data-material-field="roughness" aria-label="${t("roughness")}" /></label></fieldset><section class="selected-object-limits"><p>${t("sceneUsage")}: ${numberFormat(activeEngine?.getSummary().sceneTriangles ?? 0)} / ${numberFormat(qualityLimits[project.level].sceneTriangles)}</p><p>${t("currentLevel")}: ${levelBadge(project.level)}</p></section></form>`;
+}
+
+function renderActivityLog(): string {
+  if (activityLog.length === 0) return `<p class="activity-empty">${t("activityEmpty")}</p>`;
+  return `<ol class="activity-list">${activityLog.map((entry) => `<li class="${entry.success ? "is-success" : "is-error"}"><code>${escapeHtml(entry.command)}</code><span>${entry.actor === "console" ? t("actorConsole") : t("actorUser")}</span><span class="activity-result">${entry.success ? "✓" : "!"}</span></li>`).join("")}</ol>`;
+}
+
+function renderCommandConsole(): string {
+  if (!commandConsoleOpen) return "";
+  return `<div class="command-console-backdrop" data-action="console-backdrop"><section class="command-console-panel" role="dialog" aria-modal="true" aria-labelledby="command-console-heading"><header class="command-console-heading"><h2 id="command-console-heading">${t("commandConsole")}</h2><button class="icon-button" type="button" data-action="close-command-console" aria-label="${t("closeCommandConsole")}">${t("close")}</button></header><form id="command-console-form"><label class="field-label" for="command-json">${t("commandJsonLabel")}</label><textarea id="command-json" class="command-json-input" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="${t("commandJsonLabel")}">${escapeHtml(commandConsoleDraft)}</textarea><div class="command-console-actions"><button class="button-primary" type="submit">${t("runCommand")}</button><button class="button-secondary" type="button" data-action="undo-command">${t("undo")}</button><button class="button-secondary" type="button" data-action="redo-command">${t("redo")}</button></div></form><p class="command-console-feedback" role="status" aria-live="polite">${escapeHtml(commandConsoleFeedback)}</p><section class="activity-section" aria-labelledby="activity-heading"><h3 id="activity-heading">${t("activityLog")}</h3>${renderActivityLog()}</section></section></div>`;
+}
+
+function exportCurrentDesign(): void {
+  void loadViewportModule().then((module) => module.exportDesignGlb()).then(() => {
+    commandConsoleFeedback = t("exportComplete");
+    render();
+  }).catch(() => {
+    commandConsoleFeedback = t("exportFailed");
+    render();
+  });
+}
+
 function getRouteTitle(route: Route): string {
   if (route.kind === "projects") return t("projects");
   if (route.kind === "new") return t("newProject");
@@ -804,23 +1133,32 @@ function renderNewProjectScreen(): string {
 function renderDesignScreen(project: Project): string {
   const limits = qualityLimits[project.level];
   const viewportMetrics = getViewportMetrics();
-  const sceneContent = `<div class="inspector-empty"><div class="inspector-empty-mark" aria-hidden="true">${icons.polyhedron}</div><p>${t("emptyScene")}</p></div>`;
-  const propertiesContent = `<div class="inspector-properties"><p class="eyebrow">${t("levelDetails")}</p>${levelBadge(project.level)}${levelInfo(project.level)}</div>`;
+  const summary = activeEngine?.getSummary();
+  const sceneContent = renderSceneTree();
+  const propertiesContent = `<div class="inspector-properties">${renderSelectedProperties(project)}<p class="eyebrow">${t("levelDetails")}</p>${levelBadge(project.level)}${levelInfo(project.level)}</div>`;
   const inspectorContent = activeInspectorTab === "scene"
     ? sceneContent
     : propertiesContent;
   return `
     <main class="screen screen-design">
-      <section class="design-heading">
-        <div class="design-title-row">${levelBadge(project.level)}<span class="triangle-counter" aria-label="${t("triangleCounter")}"><strong data-render-stat="triangles">${numberFormat(viewportMetrics.triangles)}</strong><span>/ ${numberFormat(limits.sceneTriangles)}</span></span></div>
+      <section class="design-heading" aria-label="${t("design")}">
+        <div class="design-title-row">${levelBadge(project.level)}<span class="triangle-counter" aria-label="${t("triangleCounter")}"><strong data-render-stat="triangles">${numberFormat(viewportMetrics.triangles)}</strong><span>/ ${numberFormat(limits.sceneTriangles)}</span></span><span class="engine-scene-count" data-engine-scene-count>${numberFormat(summary?.sceneTriangles ?? 0)} ${t("sceneUsage")}</span></div>
       </section>
       <div class="design-workspace">
         <section class="design-viewport" aria-label="${t("viewportLabel")}">
           <div class="viewport-center">
             <div class="viewport-host" aria-label="${t("viewportLabel")}"></div>
             <p class="viewport-status" role="status" aria-live="polite" hidden></p>
-            <div class="design-toolbar" aria-hidden="true"><span>${icons.toolSelect}</span><span>${icons.toolMove}</span><span>${icons.toolRotate}</span><span>${icons.toolScale}</span></div>
+            <div class="design-toolbar" role="toolbar" aria-label="${t("design")}">
+              <button class="tool-button ${activeTool === "select" ? "is-active" : ""}" type="button" data-action="set-tool" data-tool="select" aria-label="${t("selectTool")}" title="${t("selectTool")}" aria-pressed="${activeTool === "select"}">${icons.toolSelect}</button>
+              <button class="tool-button ${activeTool === "move" ? "is-active" : ""}" type="button" data-action="set-tool" data-tool="move" aria-label="${t("moveTool")}" title="${t("moveTool")}" aria-pressed="${activeTool === "move"}">${icons.toolMove}</button>
+              <button class="tool-button ${activeTool === "rotate" ? "is-active" : ""}" type="button" data-action="set-tool" data-tool="rotate" aria-label="${t("rotateTool")}" title="${t("rotateTool")}" aria-pressed="${activeTool === "rotate"}">${icons.toolRotate}</button>
+              <button class="tool-button ${activeTool === "scale" ? "is-active" : ""}" type="button" data-action="set-tool" data-tool="scale" aria-label="${t("scaleTool")}" title="${t("scaleTool")}" aria-pressed="${activeTool === "scale"}">${icons.toolScale}</button>
+              <button class="toolbar-text-button" type="button" data-action="open-command-console" aria-label="${t("openCommandConsole")}"><span>JSON</span></button>
+              <button class="toolbar-text-button" type="button" data-action="export-glb" aria-label="${t("exportGlb")}"><span>GLB</span></button>
+            </div>
           </div>
+          <div class="viewport-footer"><span>${t("sceneUsage")}: <strong data-scene-footer-count>${numberFormat(summary?.sceneTriangles ?? 0)}</strong> / ${numberFormat(limits.sceneTriangles)}</span><span class="editor-save-state" role="status">${designLoadInProgress === project.id ? (activeLocale === "ar" ? "جارٍ استعادة المشروع…" : "Restoring project…") : persistenceWarning ? t("localSaveFailed") : t("savedOnDevice")}</span></div>
         </section>
         <aside class="design-inspector" aria-label="${t("design")}">
           <div class="inspector-grabber" aria-hidden="true"><span></span></div>
@@ -835,6 +1173,7 @@ function renderDesignScreen(project: Project): string {
           </div>
         </aside>
       </div>
+      ${renderCommandConsole()}
     </main>`;
 }
 
@@ -952,6 +1291,10 @@ function render(force = false): void {
   const appRoot = app;
   if (!appRoot) return;
   const route = getRoute();
+  if (route.kind === "design") {
+    const project = getProject(route.id);
+    if (project) ensureDesignSession(project);
+  }
   const shouldMountViewport = route.kind === "design" && getProject(route.id) !== undefined;
   if (!shouldMountViewport) disposeLoadedDesignViewport();
   document.documentElement.dataset.theme = activeTheme;
@@ -1022,6 +1365,13 @@ app.addEventListener("click", (event: MouseEvent) => {
     focusAfterRender('[data-action="open-settings"]');
     return;
   }
+  const commandBackdrop = target.closest<HTMLElement>(".command-console-backdrop");
+  if (commandBackdrop && target === commandBackdrop) {
+    commandConsoleOpen = false;
+    render();
+    focusAfterRender('[data-action="open-command-console"]');
+    return;
+  }
 
   const control = target.closest<HTMLElement>("[data-action]");
   if (!control) return;
@@ -1054,6 +1404,47 @@ app.addEventListener("click", (event: MouseEvent) => {
     setSettingsOpen(false);
     render();
     focusAfterRender('[data-action="open-settings"]');
+  } else if (action === "open-command-console") {
+    commandConsoleOpen = true;
+    commandConsoleFeedback = "";
+    render();
+    focusAfterRender("#command-json");
+  } else if (action === "close-command-console") {
+    commandConsoleOpen = false;
+    render();
+    focusAfterRender('[data-action="open-command-console"]');
+  } else if (action === "set-tool") {
+    const tool = control.dataset.tool;
+    if (tool === "select" || tool === "move" || tool === "rotate" || tool === "scale") {
+      activeTool = tool;
+      render();
+      focusAfterRender(`[data-action="set-tool"][data-tool="${tool}"]`);
+    }
+  } else if (action === "select-object") {
+    const id = control.dataset.objectId;
+    if (id && activeEngine?.getScene().objects.some((object) => object.id === id)) {
+      selectedObjectId = id;
+      activeInspectorTab = "properties";
+      render();
+    }
+  } else if (action === "toggle-object-visibility") {
+    const id = control.dataset.objectId;
+    if (id && activeEngine?.getScene().objects.some((object) => object.id === id)) {
+      if (hiddenObjectIds.has(id)) hiddenObjectIds.delete(id);
+      else hiddenObjectIds.add(id);
+      if (hiddenObjectIds.has(selectedObjectId ?? "")) selectedObjectId = null;
+      persistActiveDesign();
+      render();
+    }
+  } else if (action === "delete-object") {
+    const id = control.dataset.objectId;
+    if (id) runEditorCommand({ command: "delete", id }, "user");
+  } else if (action === "undo-command") {
+    runHistoryAction("undo");
+  } else if (action === "redo-command") {
+    runHistoryAction("redo");
+  } else if (action === "export-glb") {
+    exportCurrentDesign();
   } else if (action === "set-theme") {
     const theme = control.dataset.theme;
     if (themeIds.includes(theme as ThemeId)) {
@@ -1089,6 +1480,7 @@ app.addEventListener("click", (event: MouseEvent) => {
     const projectId = control.dataset.projectId;
     if (projectId) {
       projects = projects.filter((project) => project.id !== projectId);
+      void deleteStoredDesign(projectId).catch(() => undefined);
       pendingDeleteId = null;
       saveProjects();
       render();
@@ -1101,6 +1493,10 @@ app.addEventListener("click", (event: MouseEvent) => {
 
 app.addEventListener("input", (event: Event) => {
   const target = event.target;
+  if (target instanceof HTMLTextAreaElement && target.id === "command-json") {
+    commandConsoleDraft = target.value;
+    return;
+  }
   if (target instanceof HTMLInputElement && target.id === "project-name") {
     draftProjectName = target.value;
     if (event instanceof InputEvent && event.isComposing) {
@@ -1156,6 +1552,10 @@ app.addEventListener("focusout", (event: FocusEvent) => {
 
 app.addEventListener("change", (event: Event) => {
   const target = event.target;
+  if (target instanceof HTMLInputElement && (target.dataset.objectNameId || target.dataset.transformField || target.dataset.materialField)) {
+    commitObjectPropertyChange(target);
+    return;
+  }
   if (target instanceof HTMLInputElement && target.name === "project-level" && qualityLevels.includes(target.value as QualityLevel)) {
     draftProjectLevel = target.value as QualityLevel;
     render();
@@ -1165,7 +1565,22 @@ app.addEventListener("change", (event: Event) => {
 
 app.addEventListener("submit", (event: SubmitEvent) => {
   const target = event.target;
-  if (!(target instanceof HTMLFormElement) || target.id !== "project-form") return;
+  if (!(target instanceof HTMLFormElement)) return;
+  if (target.id === "command-console-form") {
+    event.preventDefault();
+    try {
+      const input: unknown = JSON.parse(commandConsoleDraft);
+      runEditorCommand(input, "console");
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "";
+      commandConsoleFeedback = detail ? `${t("invalidJson")}: ${detail}` : t("invalidJson");
+      addActivity("invalid JSON", "console", false);
+      render();
+      focusAfterRender("#command-json");
+    }
+    return;
+  }
+  if (target.id !== "project-form") return;
   event.preventDefault();
   const input = target.querySelector<HTMLInputElement>("#project-name");
   const name = input?.value.trim() ?? "";
@@ -1184,6 +1599,15 @@ app.addEventListener("submit", (event: SubmitEvent) => {
   const project: Project = { id, name, level: draftProjectLevel, createdAt: timestamp, updatedAt: timestamp };
   projects = [project, ...projects];
   saveProjects();
+  activeDesignId = id;
+  activeEngine = new CommandEngine(project.level);
+  selectedObjectId = null;
+  hiddenObjectIds = new Set();
+  activityLog = [];
+  activeTool = "select";
+  persistenceWarning = false;
+  designLoadInProgress = null;
+  persistActiveDesign();
   draftProjectName = "";
   projectNameError = null;
   setSettingsOpen(false);
@@ -1192,6 +1616,7 @@ app.addEventListener("submit", (event: SubmitEvent) => {
 
 window.addEventListener("hashchange", () => {
   setSettingsOpen(false);
+  commandConsoleOpen = false;
   pendingDeleteId = null;
   render();
   const root = document.documentElement;
@@ -1215,6 +1640,28 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
   if (debugPanelOpen && event.key === "Tab") {
     const panel = app?.querySelector<HTMLElement>(".debug-panel");
     const focusable = panel ? Array.from(panel.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled])')) : [];
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+    return;
+  }
+  if (commandConsoleOpen && event.key === "Escape") {
+    event.preventDefault();
+    commandConsoleOpen = false;
+    render();
+    focusAfterRender('[data-action="open-command-console"]');
+    return;
+  }
+  if (commandConsoleOpen && event.key === "Tab") {
+    const panel = app?.querySelector<HTMLElement>(".command-console-panel");
+    const focusable = panel ? Array.from(panel.querySelectorAll<HTMLElement>('button:not([disabled]), textarea:not([disabled]), input:not([disabled])')) : [];
     if (focusable.length === 0) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];

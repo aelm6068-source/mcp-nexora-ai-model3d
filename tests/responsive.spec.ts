@@ -42,7 +42,7 @@ async function expectNoHorizontalPageOverflow(page: Page) {
 
 async function expectContainedLayout(page: Page) {
   const issues = await page.evaluate(() => {
-    const selector = ".topbar, .screen, .screen-design, .screen-command-docs, .command-doc-card, .command-environment, .design-workspace, .design-viewport, .design-inspector, .project-form, .settings-panel";
+    const selector = ".topbar, .screen, .screen-design, .screen-command-docs, .command-doc-card, .command-environment, .design-workspace, .design-viewport, .design-inspector, .project-form, .settings-panel, .scene-tree, .scene-tree-row, .object-properties, .property-fieldset, .property-vector-grid, .command-console-panel, .activity-list";
     return Array.from(document.querySelectorAll<HTMLElement>(selector))
       .filter((element) => {
         const style = getComputedStyle(element);
@@ -99,6 +99,46 @@ async function expectDesignColumnsDoNotOverlap(page: Page, viewport: Viewport) {
   }
 }
 
+async function expectEditorFieldsContained(page: Page) {
+  const issues = await page.evaluate(() => {
+    const visible = (element: HTMLElement) => {
+      const style = getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden" && element.getClientRects().length > 0;
+    };
+    const containedSelectors = [
+      [".scene-tree-row", ".scene-tree"],
+      [".property-fieldset", ".object-properties"],
+      [".property-vector-grid", ".property-fieldset"],
+      [".object-properties", ".inspector-content, .inspector-side-content"],
+      [".property-number-field input, .property-color-field input", ".inspector-content, .inspector-side-content"],
+    ] as const;
+    const failures: string[] = [];
+    for (const [childSelector, parentSelector] of containedSelectors) {
+      for (const child of Array.from(document.querySelectorAll<HTMLElement>(childSelector)).filter(visible)) {
+        const parent = child.closest<HTMLElement>(parentSelector);
+        if (!parent || !visible(parent)) continue;
+        const childRect = child.getBoundingClientRect();
+        const parentRect = parent.getBoundingClientRect();
+        if (childRect.left < parentRect.left - 1 || childRect.right > parentRect.right + 1) {
+          failures.push(`${child.className || child.tagName} is clipped by ${parent.className || parent.tagName}`);
+        }
+      }
+    }
+    const inputs = Array.from(document.querySelectorAll<HTMLElement>(".object-properties input")).filter(visible);
+    for (let left = 0; left < inputs.length; left += 1) {
+      for (let right = left + 1; right < inputs.length; right += 1) {
+        const a = inputs[left]!.getBoundingClientRect();
+        const b = inputs[right]!.getBoundingClientRect();
+        if (a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1) {
+          failures.push("property input controls overlap");
+        }
+      }
+    }
+    return failures;
+  });
+  expect(issues).toEqual([]);
+}
+
 for (const viewport of viewports) {
   for (const locale of locales) {
     for (const theme of themes) {
@@ -130,6 +170,45 @@ for (const viewport of viewports) {
           await expectNoHorizontalPageOverflow(page);
           await expectContainedLayout(page);
           await expectDesignColumnsDoNotOverlap(page, viewport);
+
+          await page.locator('[data-action="open-command-console"]').click();
+          await expect(page.locator(".command-console-panel")).toBeVisible();
+          await page.locator("#command-json").fill(JSON.stringify({
+            command: "batch",
+            commands: [
+              { command: "add_primitive", primitive: "cube", id: "matrix-cube-a", name: "Cube A" },
+              { command: "add_primitive", primitive: "cube", id: "matrix-cube-b", name: "Cube B", transform: { position: [3, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } },
+            ],
+          }));
+          await page.locator('#command-console-form button[type="submit"]').click();
+          await expect(page.locator(".activity-section li").first()).toContainText(locale === "ar" ? "وحدة الأوامر" : "Command console");
+          await expect(page.locator(".activity-section li").first()).toContainText("batch");
+          await expect(page.locator(".command-console-feedback")).toContainText(locale === "ar" ? "تم تنفيذ الأمر" : "Command completed");
+          await expectNoHorizontalPageOverflow(page);
+          await expectContainedLayout(page);
+          await page.locator('[data-action="close-command-console"]').click();
+
+          const sceneTab = page.locator('[data-action="select-inspector"][data-tab="scene"]');
+          if (viewport.width < 1024) await sceneTab.click();
+          const visibleTree = viewport.width < 1024 ? ".inspector-content" : ".inspector-side-panels";
+          await page.locator(`${visibleTree} [data-action="select-object"][data-object-id="matrix-cube-b"]`).click();
+          const canvas = page.locator(".viewport-host canvas");
+          const canvasBounds = await canvas.boundingBox();
+          expect(canvasBounds).not.toBeNull();
+          await page.touchscreen.tap(canvasBounds!.x + canvasBounds!.width / 2, canvasBounds!.y + canvasBounds!.height / 2);
+          await expect(canvas).toHaveAttribute("data-selected-object-id", "matrix-cube-a");
+          for (const [tool, mode] of [["move", "translate"], ["rotate", "rotate"], ["scale", "scale"]] as const) {
+            await page.locator(`[data-action="set-tool"][data-tool="${tool}"]`).click();
+            await expect(page.locator(`[data-action="set-tool"][data-tool="${tool}"]`)).toHaveAttribute("aria-pressed", "true");
+            await expect(canvas).toHaveAttribute("data-transform-mode", mode);
+          }
+          const propertiesScope = viewport.width < 1024 ? ".inspector-content" : '.inspector-side-panel[aria-labelledby="inspector-side-properties-heading"]';
+          await expect(page.locator(`${propertiesScope} .object-properties`)).toBeVisible();
+          await expect(page.locator(`${propertiesScope} input[data-transform-field="position"][data-axis="0"]`)).toBeVisible();
+          await expectNoHorizontalPageOverflow(page);
+          await expectContainedLayout(page);
+          await expectDesignColumnsDoNotOverlap(page, viewport);
+          await expectEditorFieldsContained(page);
 
           await page.getByRole("button", { name: locale === "ar" ? "الإعدادات" : "Settings" }).click();
           await expect(page.locator(".settings-panel")).toBeVisible();
