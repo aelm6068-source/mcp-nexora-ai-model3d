@@ -132,7 +132,7 @@
 
 ## المرحلة N — ملء الشاشة وتخطيط الهاتف (`stage-7a`) — 2026-12-11
 
-**الحالة:** اجتازت القبول المحلي الكامل، وجاهزة لإنشاء commit/وسم ودفعهما ثم محاولة نشر واحدة.
+**الحالة:** اجتازت القبول المحلي الكامل؛ ثبتت على `main` ودُفعت إلى GitHub مع الوسم `stage-7a`.
 
 أصبح manifest يستخدم `fullscreen` مع ترتيب `display_override` المطلوب و`orientation: any`. أضيف زر Fullscreen API في الإعدادات مع رسائل الدعم والفشل، وملاحظة حذف التطبيق المثبت وإعادة تثبيته. احتفظنا بـ`viewport-fit=cover` وsafe-area على الجهات الأربع. شاشة التصميم تضع شارة المستوى وعدّاد مثلثات واحدًا في الرأس؛ شريط الأدوات الأساسي أربع أدوات مع قائمة إجراءات ثانوية محددة داخل viewport؛ قسم المرجع مخفي افتراضيًا؛ ودرج المشهد والخصائص ثلاثي الحالات. أصلح الاختبار تدفق فتح المرجع قبل رفع الملف وتمرير canvas قبل اختبار اللمس؛ وأزيلت قاعدة CSS متأخرة كانت تفرض toolbar أفقيًا عند 800×360 و640×360.
 
@@ -140,6 +140,6 @@
 
 **القرارات والمراجع:** لا مكتبات أو اتصالات جديدة؛ استخدمنا Fullscreen API الأصلية وCSS/DOM الحاليين مع safe-area وطبقة قائمة قابلة للتمرير. راجع [W3C Web App Manifest](https://www.w3.org/TR/appmanifest/)، و[MDN Fullscreen API](https://developer.mozilla.org/en-US/docs/Web/API/Fullscreen_API)، و[MDN CSS `env()`](https://developer.mozilla.org/en-US/docs/Web/CSS/env)، و[MDN viewport meta](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meta/name/viewport)، و[W3C CSS 2.2 z-index](https://www.w3.org/TR/CSS22/visuren.html#z-index)، و[Playwright emulation](https://playwright.dev/docs/emulation). التفاصيل في `docs/DECISIONS.md`.
 
-**الالتزام والوسم:** بانتظار إنشاء commit ووسم `stage-7a` بعد إدراج نتائج القبول.
+**الالتزام والوسم:** [`01b526f`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/01b526f)، [`stage-7a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-7a). دُفع `main` والوسم بنجاح.
 
-**النشر:** محاولة المرحلة الوحيدة بانتظار الدفع وإعادة البناء بعد commit.
+**النشر:** أُعيد البناء بعد commit وتحقق وجود `01b526f` في ملفات الإنتاج. نُفذت محاولة النشر الوحيدة عبر Wrangler `4.172.0`، لكنها انتهت بمهلة انتظار رمز التفويض في OAuth قبل رفع الملفات؛ لم تُكرر، ولم يتولد رابط معاينة جديد. آخر معاينة ناجحة: https://e879470c.mcp-nexora-ai-model3d.pages.dev.
