@@ -64,11 +64,11 @@
 
 ## ملخص طابور F–H
 
-اكتملت F (`stage-5b`) وG (`stage-6a`) وH (`stage-6b`) على `main` ضمن الطابور المصرح به. لم يبدأ أي مزوّد 3D أو MCP إضافي أو Workers أو تسجيل Google.
+اكتملت F (`stage-5b`) وG (`stage-6a`) وH (`stage-6b`) على `main` ضمن الطابور المصرح به؛ دُفع commit H والوسم إلى GitHub. لم يبدأ أي مزوّد 3D أو MCP إضافي أو Workers أو تسجيل Google.
 
 - **F:** commit [`f879e50`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/f879e50)، الوسم [`stage-5b`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-5b)، والمعاينة الناجحة https://ac67e47a.mcp-nexora-ai-model3d.pages.dev.
 - **G:** commit [`c1fdcbb`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/c1fdcbb)، الوسم [`stage-6a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-6a). فشلت محاولة النشر الوحيدة أثناء رفع الملفات عند 14/37 (`Failed to upload files`) ولم تُكرر؛ آخر معاينة ناجحة بقيت معاينة F.
-- **H:** موثقة أدناه، والالتزام والوسم ونتيجتا النشر ستُضاف بعد تنفيذ الترتيب المحدد في نهاية الطابور.
+- **H:** commit [`daa930a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/daa930a)، والوسم [`stage-6b`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-6b). نجح نشر المرحلة: https://201c0527.mcp-nexora-ai-model3d.pages.dev. تبقى المحاولة النهائية الوحيدة.
 
 ## سجل تاريخي — توقف E قبل استكمالها ضمن F — 2026-12-10
 
@@ -123,8 +123,8 @@
 
 **مراجع رسمية وقرارات:** لا مكتبات جديدة. راجعت وثائق Three.js الرسمية لـ[WebGLRenderTarget](https://threejs.org/docs/pages/WebGLRenderTarget.html) للرسم خارج الشاشة، و[WebGLRenderer](https://threejs.org/docs/pages/WebGLRenderer.html) لقراءة pixels وإدارة حالة target/viewport، و[PerspectiveCamera](https://threejs.org/docs/pages/PerspectiveCamera.html) لحساب الإسقاط. لا توجد تأثيرات blur ثقيلة.
 
-**الالتزام والوسم:** سيُسجل commit ووسم `stage-6b` بعد تثبيت هذا التوثيق ونتيجة النشر.
+**الالتزام والوسم:** [`daa930a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/daa930a)، [`stage-6b`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-6b). دُفع `main` والوسم إلى GitHub.
 
-**النشر:** لم تُنفذ محاولة H بعد؛ لها محاولة واحدة، ثم محاولة نشر نهائية واحدة في نهاية الطابور. آخر معاينة ناجحة لا تزال https://ac67e47a.mcp-nexora-ai-model3d.pages.dev.
+**النشر:** نجحت محاولة H الوحيدة عبر Wrangler `4.172.0` على https://201c0527.mcp-nexora-ai-model3d.pages.dev، واستجاب الرابط بـHTTP 200. تبقى محاولة نشر نهائية واحدة في نهاية الطابور.
 
 **المشكلات المعروفة:** لم يُختبر الأداء على هاتف Redmi 14C فعلي؛ قد تختلف الذاكرة والأداء على الجهاز الحقيقي عن محاكاة Chromium.
