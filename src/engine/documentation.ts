@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { addPrimitiveSchema, batchCommandSchema, deleteSchema, duplicateSchema, importGlbSchema, renameSchema, setMaterialSchema, setTransformSchema } from "./schemas";
+import { addPrimitiveSchema, batchCommandSchema, captureViewsSchema, deleteSchema, duplicateSchema, importGlbSchema, renameSchema, setMaterialSchema, setTransformSchema } from "./schemas";
 import type { ExecutionMode } from "./engine";
 
 interface CommandDefinition {
@@ -51,6 +51,12 @@ const definitions: readonly CommandDefinition[] = [
     description: { ar: "تسجيل أصل GLB سبق تحليله محليًا بعد فرض حدود الحجم والمثلثات؛ تحليل الملف نفسه غير متزامن ويتم في واجهة الاستيراد.", en: "Register a locally analyzed GLB after file-size and triangle limits are enforced; parsing the binary asset is asynchronous in the import UI." },
     schema: importGlbSchema,
     example: { command: "import_glb", assetId: "asset-001", name: "Imported model", source: { kind: "local", fileName: "model.glb" }, triangles: 4_800, meshCount: 2, fileSizeBytes: 184_320, optimizedFileSizeBytes: 132_480, imageCount: 1, missingMaterialCount: 0, optimize: "auto", maxDimensionMeters: 2 },
+  },
+  {
+    name: "capture_views",
+    description: { ar: "التقاط زوايا أمامية وخلفية وجانبية وعلوية وثلاثية الأرباع لمجسم أو للمشهد، ضمن حد الصورة للمستوى؛ يعيد صور data URL وبيانات الكاميرا دائمًا، مع contact sheet اختيارية، دون تغيير كاميرا العرض.", en: "Capture front, back, side, top, and three-quarter views of one object or the scene within the level image limit; return image data URLs with camera metadata for every view, optionally include a contact sheet, and leave the viewer camera unchanged." },
+    schema: captureViewsSchema,
+    example: { command: "capture_views", object_id: "main-cube", views: ["front", "back", "three_quarter"], width: 512, height: 512, format: "png", contact_sheet: true },
   },
   {
     name: "batch",

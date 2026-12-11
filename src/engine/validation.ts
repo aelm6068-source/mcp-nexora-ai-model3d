@@ -1,5 +1,5 @@
 import { PRIMITIVE_TYPES } from "./limits";
-import { addPrimitiveSchema, batchCommandSchema, commandSchema, deleteSchema, duplicateSchema, importGlbSchema, renameSchema, setMaterialSchema, setTransformSchema } from "./schemas";
+import { addPrimitiveSchema, batchCommandSchema, captureViewsSchema, commandSchema, deleteSchema, duplicateSchema, importGlbSchema, renameSchema, setMaterialSchema, setTransformSchema } from "./schemas";
 
 export const COMMAND_NAMES = [
   "add_primitive",
@@ -9,6 +9,7 @@ export const COMMAND_NAMES = [
   "duplicate",
   "delete",
   "import_glb",
+  "capture_views",
   "batch",
 ] as const;
 
@@ -20,6 +21,7 @@ const schemaByCommand = {
   duplicate: duplicateSchema,
   delete: deleteSchema,
   import_glb: importGlbSchema,
+  capture_views: captureViewsSchema,
   batch: batchCommandSchema,
 } as const;
 

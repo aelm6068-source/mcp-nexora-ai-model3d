@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { deflateSync } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
 
 const browserOptions = {
@@ -81,6 +82,36 @@ function makeTriangleGlb(): Buffer {
   return Buffer.concat([header, jsonHeader, paddedJson, binHeader, paddedBin]);
 }
 
+function makePixelPng(): Buffer {
+  const crc32 = (bytes: Buffer): number => {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (name: string, data: Buffer): Buffer => {
+    const type = Buffer.from(name, "ascii");
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const checksum = Buffer.alloc(4);
+    checksum.writeUInt32BE(crc32(Buffer.concat([type, data])));
+    return Buffer.concat([length, type, data, checksum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(1, 0);
+  header.writeUInt32BE(1, 4);
+  header[8] = 8;
+  header[9] = 6;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0, 255]))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
 async function readStoredGlbAssets(page: Page, projectId: string): Promise<Array<{ fileName: string; originalSize: number; optimizedSize: number }>> {
   return page.evaluate((id) => new Promise((resolve) => {
     const opening = indexedDB.open("nexora-designs");
@@ -105,6 +136,31 @@ async function readStoredGlbAssets(page: Page, projectId: string): Promise<Array
       request.onerror = () => {
         database.close();
         resolve([]);
+      };
+    };
+  }), projectId);
+}
+
+async function readStoredReference(page: Page, projectId: string): Promise<{ fileName: string; width: number; height: number; type: string } | null> {
+  return page.evaluate((id) => new Promise((resolve) => {
+    const opening = indexedDB.open("nexora-designs");
+    opening.onerror = () => resolve(null);
+    opening.onsuccess = () => {
+      const database = opening.result;
+      if (!database.objectStoreNames.contains("references")) {
+        database.close();
+        resolve(null);
+        return;
+      }
+      const request = database.transaction("references", "readonly").objectStore("references").get(id);
+      request.onsuccess = () => {
+        const reference = request.result as { fileName: string; width: number; height: number; blob: Blob } | undefined;
+        resolve(reference ? { fileName: reference.fileName, width: reference.width, height: reference.height, type: reference.blob.type } : null);
+        database.close();
+      };
+      request.onerror = () => {
+        database.close();
+        resolve(null);
       };
     };
   }), projectId);
@@ -325,6 +381,109 @@ test("oversized local GLB is rejected with the active level's file-size limit", 
     await expect(page.locator(".glb-import-error")).toContainText("GLB file size limit exceeded");
     await expect(page.locator(".glb-import-error")).toContainText("8,388,608 bytes allowed for level weak");
     await expect(page.locator(".glb-analysis")).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test("capture_views exports PNG and JPEG offscreen without moving the user camera; reference images persist and delete locally", async ({ browser }) => {
+  const context = await browser.newContext(browserOptions);
+  await context.addInitScript(() => localStorage.setItem("nexora-locale", "en"));
+  const page = await context.newPage();
+  try {
+    const projectId = await createWeakProject(page, "Capture and reference");
+    await openCommandConsole(page);
+    await runConsoleCommand(page, { command: "add_primitive", primitive: "cube", id: "capture-cube", name: "Capture cube" });
+    await expect(page.locator(".command-console-feedback")).toContainText("Command completed");
+    await page.locator('[data-action="close-command-console"]').click();
+
+    const referencePng = makePixelPng();
+    await page.locator("#reference-file").setInputFiles({ name: "test-reference.png", mimeType: "image/png", buffer: referencePng });
+    await expect(page.locator(".reference-overlay img")).toBeVisible();
+    await expect.poll(async () => readStoredReference(page, projectId)).toEqual({ fileName: "test-reference.png", width: 1, height: 1, type: "image/png" });
+    await page.locator("#reference-opacity").evaluate((element) => {
+      const slider = element as HTMLInputElement;
+      slider.value = "0.3";
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await expect(page.locator(".reference-overlay img")).toHaveCSS("opacity", "0.3");
+    await page.locator('[data-action="toggle-reference"]').click();
+    await expect(page.locator(".reference-overlay img")).toHaveCount(0);
+    await page.locator('[data-action="toggle-reference"]').click();
+    await expect(page.locator(".reference-overlay img")).toHaveCSS("opacity", "0.3");
+
+    await page.reload();
+    await expect(page.locator(".reference-overlay img")).toBeVisible();
+    await expect.poll(async () => readStoredReference(page, projectId)).toMatchObject({ fileName: "test-reference.png", width: 1, height: 1 });
+    await expect(page.locator(".viewport-host canvas")).toHaveAttribute("data-camera-position", /,/);
+    const canvas = page.locator(".viewport-host canvas");
+    const cameraPositionBefore = await canvas.getAttribute("data-camera-position");
+    const cameraTargetBefore = await canvas.getAttribute("data-camera-target");
+    await page.locator('.inspector-content [data-action="select-object"][data-object-id="capture-cube"]').click();
+
+    await page.locator("#capture-width").fill("256");
+    await page.locator("#capture-height").fill("256");
+    await page.locator("#capture-target").selectOption("selected");
+    await page.locator("#capture-contact-sheet").check();
+    await page.locator('[data-action="capture-views"]').click();
+    await expect(page.locator(".capture-view-card")).toHaveCount(6, { timeout: 30_000 });
+    await expect(page.locator(".capture-contact-sheet img")).toBeVisible();
+    const pngResults = await page.locator(".capture-view-card img").evaluateAll((images) => images.map((image) => ({
+      src: (image as HTMLImageElement).src,
+      width: (image as HTMLImageElement).naturalWidth,
+      height: (image as HTMLImageElement).naturalHeight,
+    })));
+    expect(pngResults).toHaveLength(6);
+    for (const image of pngResults) {
+      expect(image.src).toMatch(/^data:image\/png;base64,/);
+      expect(image.width).toBe(256);
+      expect(image.height).toBe(256);
+    }
+    const sheetDimensions = await page.locator(".capture-contact-sheet img").evaluate((image) => ({ width: (image as HTMLImageElement).naturalWidth, height: (image as HTMLImageElement).naturalHeight }));
+    expect(sheetDimensions.width).toBeLessThanOrEqual(1_024);
+    expect(sheetDimensions.height).toBeLessThanOrEqual(1_024);
+    await expect(page.locator(".capture-camera-data").first()).toContainText('"position"');
+    await expect(canvas).toHaveAttribute("data-camera-position", cameraPositionBefore!);
+    await expect(canvas).toHaveAttribute("data-camera-target", cameraTargetBefore!);
+
+    const jsonDownloadPromise = page.waitForEvent("download");
+    await page.locator('[data-action="download-capture-json"]').click();
+    const jsonDownload = await jsonDownloadPromise;
+    expect(jsonDownload.suggestedFilename()).toBe("nexora-captured-views.json");
+    const jsonPath = await jsonDownload.path();
+    expect(jsonPath).not.toBeNull();
+    const capturedJson = JSON.parse(await readFile(jsonPath!, "utf8")) as { format: string; target: { scope: string; object_id?: string }; views: Array<{ view: string; dataUrl: string; camera: { position: number[] } }> };
+    expect(capturedJson.format).toBe("png");
+    expect(capturedJson.target).toMatchObject({ scope: "object", object_id: "capture-cube" });
+    expect(capturedJson.views).toHaveLength(6);
+    expect(capturedJson.views[0]?.dataUrl).toMatch(/^data:image\/png;base64,/);
+    expect(capturedJson.views[0]?.camera.position).toHaveLength(3);
+
+    for (const angle of ["back", "left", "right", "top", "three_quarter"]) {
+      await page.locator(`[data-capture-view="${angle}"]`).uncheck();
+    }
+    await page.locator("#capture-contact-sheet").uncheck();
+    await page.locator("#capture-format").selectOption("jpeg");
+    await page.locator('[data-action="capture-views"]').click();
+    await expect(page.locator(".capture-view-card")).toHaveCount(1, { timeout: 30_000 });
+    await expect(page.locator('.capture-view-card[data-captured-view="front"] img')).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
+    await expect(page.locator(".capture-contact-sheet")).toHaveCount(0);
+    await expect(canvas).toHaveAttribute("data-camera-position", cameraPositionBefore!);
+    await expect(canvas).toHaveAttribute("data-camera-target", cameraTargetBefore!);
+    const savedDesign = await readStoredDesign(page, projectId);
+    expect(savedDesign?.scene.objects.map((object) => object.id)).toEqual(["capture-cube"]);
+
+    await page.locator('[data-action="remove-reference"]').click();
+    await expect(page.locator(".reference-overlay")).toHaveCount(0);
+    await expect.poll(async () => readStoredReference(page, projectId)).toBeNull();
+    await page.locator("#reference-file").setInputFiles({ name: "keep-until-project-delete.png", mimeType: "image/png", buffer: makePixelPng() });
+    await expect(page.locator(".reference-overlay img")).toBeVisible();
+    await expect.poll(async () => readStoredReference(page, projectId)).toMatchObject({ fileName: "keep-until-project-delete.png", width: 1, height: 1 });
+    await page.goto("/#/projects");
+    await page.locator(`[data-action="request-delete"][data-project-id="${projectId}"]`).click();
+    await page.locator(`[data-action="confirm-delete"][data-project-id="${projectId}"]`).click();
+    await expect(page.locator(".project-card")).toHaveCount(0);
+    await expect.poll(async () => readStoredReference(page, projectId)).toBeNull();
   } finally {
     await context.close();
   }

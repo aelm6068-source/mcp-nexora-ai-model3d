@@ -44,7 +44,7 @@ async function expectNoHorizontalPageOverflow(page: Page) {
 
 async function expectContainedLayout(page: Page) {
   const issues = await page.evaluate(() => {
-    const selector = ".topbar, .screen, .screen-design, .screen-command-docs, .command-doc-card, .command-environment, .page-heading-copy, .design-workspace, .design-viewport, .design-inspector, .project-form, .level-options, .level-option, .recommendation-card, .project-card, .project-card-title-row, .settings-panel, .scene-tree, .scene-tree-row, .object-properties, .property-fieldset, .property-vector-grid, .command-console-panel, .activity-list, .glb-import-panel, .glb-drop-zone, .glb-analysis";
+    const selector = ".topbar, .screen, .screen-design, .screen-command-docs, .command-doc-card, .command-environment, .page-heading-copy, .design-workspace, .design-viewport, .design-inspector, .project-form, .level-options, .level-option, .recommendation-card, .project-card, .project-card-title-row, .settings-panel, .scene-tree, .scene-tree-row, .object-properties, .property-fieldset, .property-vector-grid, .command-console-panel, .activity-list, .glb-import-panel, .glb-drop-zone, .glb-analysis, .reference-panel, .capture-controls, .capture-options, .capture-view-fieldset, .capture-results, .capture-view-card, .capture-contact-sheet, .reference-opacity-field";
     return Array.from(document.querySelectorAll<HTMLElement>(selector))
       .filter((element) => {
         const style = getComputedStyle(element);
@@ -86,10 +86,12 @@ async function expectDesignColumnsDoNotOverlap(page: Page, viewport: Viewport) {
     const toolbarOutsideViewport = viewportRect && toolbar
       ? toolbar.left < viewportRect.left - 1 || toolbar.top < viewportRect.top - 1 || toolbar.right > viewportRect.right + 1 || toolbar.bottom > viewportRect.bottom + 1
       : false;
-    return { overlap, toolbarOutsideViewport, tabsDisplay: tabs ? getComputedStyle(document.querySelector(".inspector-tabs")!).display : "none", sidePanelsDisplay: sidePanels ? getComputedStyle(document.querySelector(".inspector-side-panels")!).display : "none", panelRects };
+    const toolbarElement = document.querySelector<HTMLElement>(".design-toolbar");
+    const toolbarStyle = toolbarElement ? getComputedStyle(toolbarElement) : null;
+    return { overlap, toolbarOutsideViewport, viewportRect, toolbar, toolbarFlexDirection: toolbarStyle?.flexDirection, toolbarInsets: toolbarStyle ? { top: toolbarStyle.top, bottom: toolbarStyle.bottom, left: toolbarStyle.left, right: toolbarStyle.right, transform: toolbarStyle.transform } : null, tabsDisplay: tabs ? getComputedStyle(document.querySelector(".inspector-tabs")!).display : "none", sidePanelsDisplay: sidePanels ? getComputedStyle(document.querySelector(".inspector-side-panels")!).display : "none", panelRects };
   });
   expect(geometry.overlap, `viewport/inspector overlap at ${viewport.name}`).toBe(false);
-  expect(geometry.toolbarOutsideViewport, `toolbar outside viewport at ${viewport.name}`).toBe(false);
+  expect(geometry.toolbarOutsideViewport, `toolbar outside viewport at ${viewport.name}: ${JSON.stringify(geometry)}`).toBe(false);
   if (viewport.width === 800) {
     expect(geometry.tabsDisplay).not.toBe("none");
     expect(geometry.sidePanelsDisplay).toBe("none");
@@ -155,7 +157,7 @@ for (const viewport of viewports) {
 
           await page.goto("/#/docs");
           await expect(page.locator(".screen-command-docs")).toBeVisible();
-          await expect(page.locator(".command-doc-card")).toHaveCount(8);
+          await expect(page.locator(".command-doc-card")).toHaveCount(9);
           await expect(page.locator(".command-docs-title")).toHaveText(locale === "ar" ? "توثيق محرك الأوامر" : "Command engine documentation");
           await expectNoHorizontalPageOverflow(page);
           await expectContainedLayout(page);

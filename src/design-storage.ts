@@ -59,10 +59,20 @@ export interface StoredGlbAsset {
   savedAt: string;
 }
 
+export interface StoredReferenceImage {
+  projectId: string;
+  fileName: string;
+  width: number;
+  height: number;
+  blob: Blob;
+  savedAt: string;
+}
+
 const DATABASE_NAME = "nexora-designs";
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const PROJECT_STORE = "projects";
 const ASSET_STORE = "assets";
+const REFERENCE_STORE = "references";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
@@ -80,6 +90,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!database.objectStoreNames.contains(ASSET_STORE)) {
         const assets = database.createObjectStore(ASSET_STORE, { keyPath: ["projectId", "assetId"] });
         assets.createIndex("projectId", "projectId", { unique: false });
+      }
+      if (!database.objectStoreNames.contains(REFERENCE_STORE)) {
+        database.createObjectStore(REFERENCE_STORE, { keyPath: "projectId" });
       }
     };
     request.onsuccess = () => {
@@ -167,6 +180,35 @@ export async function deleteStoredAssets(projectId: string): Promise<void> {
     transaction.objectStore(ASSET_STORE).delete(cursor.primaryKey);
     cursor.continue();
   };
+  await completion;
+}
+
+export async function readStoredReference(projectId: string): Promise<StoredReferenceImage | null> {
+  const database = await openDatabase();
+  const transaction = database.transaction(REFERENCE_STORE, "readonly");
+  const completion = transactionCompletion(transaction);
+  const request = transaction.objectStore(REFERENCE_STORE).get(projectId) as IDBRequest<StoredReferenceImage | undefined>;
+  const result = await new Promise<StoredReferenceImage | null>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result ?? null);
+    request.onerror = () => reject(request.error ?? new Error("Could not read the project reference image."));
+  });
+  await completion;
+  return result;
+}
+
+export async function writeStoredReference(reference: StoredReferenceImage): Promise<void> {
+  const database = await openDatabase();
+  const transaction = database.transaction(REFERENCE_STORE, "readwrite");
+  const completion = transactionCompletion(transaction);
+  transaction.objectStore(REFERENCE_STORE).put(reference);
+  await completion;
+}
+
+export async function deleteStoredReference(projectId: string): Promise<void> {
+  const database = await openDatabase();
+  const transaction = database.transaction(REFERENCE_STORE, "readwrite");
+  const completion = transactionCompletion(transaction);
+  transaction.objectStore(REFERENCE_STORE).delete(projectId);
   await completion;
 }
 

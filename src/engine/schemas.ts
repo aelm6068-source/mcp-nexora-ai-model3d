@@ -120,7 +120,26 @@ export const importGlbSchema = z.strictObject({
   maxDimensionMeters: z.number().finite().min(0.1).max(100),
 });
 
-export const singleCommandSchema = z.discriminatedUnion("command", [
+export const captureViewAngles = ["front", "back", "left", "right", "top", "three_quarter"] as const;
+const captureViewsListSchema = z.array(z.enum(captureViewAngles)).min(1).max(captureViewAngles.length).default([...captureViewAngles]).superRefine((views, context) => {
+  const seen = new Set<string>();
+  views.forEach((view, index) => {
+    if (seen.has(view)) context.addIssue({ code: "custom", path: [index], message: "View angles must be unique." });
+    seen.add(view);
+  });
+});
+
+export const captureViewsSchema = z.strictObject({
+  command: z.literal("capture_views"),
+  object_id: objectIdSchema.optional(),
+  views: captureViewsListSchema,
+  width: z.number().int().min(1).max(4_096).default(512),
+  height: z.number().int().min(1).max(4_096).default(512),
+  format: z.enum(["png", "jpeg"]).default("png"),
+  contact_sheet: z.boolean().default(false),
+});
+
+const batchableCommandSchema = z.discriminatedUnion("command", [
   addPrimitiveSchema,
   setTransformSchema,
   setMaterialSchema,
@@ -130,9 +149,20 @@ export const singleCommandSchema = z.discriminatedUnion("command", [
   importGlbSchema,
 ]);
 
+export const singleCommandSchema = z.discriminatedUnion("command", [
+  addPrimitiveSchema,
+  setTransformSchema,
+  setMaterialSchema,
+  renameSchema,
+  duplicateSchema,
+  deleteSchema,
+  importGlbSchema,
+  captureViewsSchema,
+]);
+
 export const batchCommandSchema = z.strictObject({
   command: z.literal("batch"),
-  commands: z.array(singleCommandSchema).min(1).max(100),
+  commands: z.array(batchableCommandSchema).min(1).max(100),
 });
 
 export const commandSchema = z.union([singleCommandSchema, batchCommandSchema]);
@@ -144,6 +174,8 @@ export type ImportedObjectData = z.infer<typeof importedObjectSchema>;
 export type SceneObjectData = z.infer<typeof sceneObjectSchema>;
 export type SceneStateData = z.infer<typeof sceneStateSchema>;
 export type ImportGlbCommand = z.infer<typeof importGlbSchema>;
+export type CaptureViewsCommand = z.infer<typeof captureViewsSchema>;
+export type CaptureViewAngle = (typeof captureViewAngles)[number];
 export type ImportSource = z.infer<typeof importSourceSchema>;
 export type SingleCommand = z.infer<typeof singleCommandSchema>;
 export type BatchCommand = z.infer<typeof batchCommandSchema>;

@@ -322,6 +322,14 @@ export class CommandEngine {
         changes.push({ kind: "insert", index, object });
         return { ok: true, objectId: id };
       }
+      case "capture_views": {
+        if (command.object_id && !scene.objects.some((object) => object.id === command.object_id)) {
+          return { ok: false, error: this.missingObject(command.object_id) };
+        }
+        const imageCheck = validateImageSize(command.width, command.height, scene.level);
+        if (!imageCheck.ok) return { ok: false, error: limitError(imageCheck.failure) };
+        return { ok: true, ...(command.object_id ? { objectId: command.object_id } : {}) };
+      }
       case "delete": {
         const index = scene.objects.findIndex((object) => object.id === command.id);
         if (index < 0) return { ok: false, error: this.missingObject(command.id) };

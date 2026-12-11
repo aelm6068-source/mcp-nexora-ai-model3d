@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CommandEngine, get_environment, validateImageSize } from "./engine";
 import { checkGlbFileSize, checkObjectTriangleBudget, checkSceneTriangleBudget, LEVEL_LIMITS, PRIMITIVE_TRIANGLES } from "./limits";
 import { getCommandDocumentation } from "./documentation";
+import { captureViewsSchema } from "./schemas";
 
 function fixedIds(): () => string {
   let next = 1;
@@ -92,6 +93,29 @@ describe("CommandEngine", () => {
     if (!imageCheck.ok) expect(imageCheck.failure).toMatchObject({ code: "IMAGE_SIZE_LIMIT", allowed: 1_024, attempted: 1_025 });
   });
 
+  it("validates capture_views defaults, object targets, image limits, and non-mutating history", () => {
+    const engine = new CommandEngine("weak", { idFactory: fixedIds() });
+    expect(engine.execute(addCube()).ok).toBe(true);
+    const defaults = captureViewsSchema.parse({ command: "capture_views" });
+    expect(defaults).toMatchObject({ views: ["front", "back", "left", "right", "top", "three_quarter"], width: 512, height: 512, format: "png", contact_sheet: false });
+
+    const captured = engine.execute({ command: "capture_views", object_id: "cube-1", views: ["front", "top"], contact_sheet: true });
+    expect(captured.ok).toBe(true);
+    expect(captured.steps[0]?.objectId).toBe("cube-1");
+    expect(engine.getSummary().objectCount).toBe(1);
+    expect(engine.undo().summary.objectCount).toBe(0);
+
+    const tooLarge = engine.execute({ command: "capture_views", width: 1_025, height: 512 });
+    expect(tooLarge.ok).toBe(false);
+    if (!tooLarge.ok) expect(tooLarge.error).toMatchObject({ code: "IMAGE_SIZE_LIMIT", allowed: 1_024, attempted: 1_025 });
+    const duplicateAngle = engine.execute({ command: "capture_views", views: ["front", "front"] });
+    expect(duplicateAngle.ok).toBe(false);
+    const invalidTarget = engine.execute({ command: "capture_views", object_id: "missing" });
+    expect(invalidTarget.ok).toBe(false);
+    if (!invalidTarget.ok) expect(invalidTarget.error.code).toBe("OBJECT_NOT_FOUND");
+    expect(engine.execute({ command: "batch", commands: [{ command: "capture_views" }] }).ok).toBe(false);
+  });
+
   it("rolls an over-limit batch back atomically and reports the allowed/current scene totals", () => {
     const engine = new CommandEngine("weak", { idFactory: fixedIds() });
     const result = engine.execute({
@@ -137,11 +161,14 @@ describe("CommandEngine", () => {
 
   it("generates strict JSON Schema directly from the validated command schemas", () => {
     const docs = getCommandDocumentation();
-    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "import_glb", "batch"]);
+    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "import_glb", "capture_views", "batch"]);
     const addSchema = docs[0]?.schema;
     expect(addSchema?.type).toBe("object");
     expect(addSchema?.additionalProperties).toBe(false);
     expect(addSchema?.properties).toHaveProperty("primitive");
+    const captureDocs = docs.find((item) => item.name === "capture_views");
+    expect(captureDocs?.description.en).toContain("camera metadata for every view");
+    expect(captureDocs?.description.ar).toContain("بيانات الكاميرا دائمًا");
   });
 
   it("rejects invalid persisted states and accepts a valid scene document", () => {

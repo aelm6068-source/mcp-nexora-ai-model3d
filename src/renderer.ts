@@ -8,11 +8,28 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/addons/shaders/FXAAShader.js";
 import type { PrimitiveType } from "./engine/limits";
 import type { DesignViewportBridge } from "./design-bridge";
-import type { Transform } from "./engine/schemas";
+import type { CaptureViewAngle, CaptureViewsCommand, Transform } from "./engine/schemas";
 import { parseGlbBlob } from "./glb-import";
 import { emptyMetrics, getViewportMetrics, updateViewportMetrics, type ViewportMetrics } from "./renderer-metrics";
 
 let activeViewport: DesignViewport | null = null;
+
+export interface CapturedView {
+  view: CaptureViewAngle;
+  dataUrl: string;
+  width: number;
+  height: number;
+  camera: { position: [number, number, number]; target: [number, number, number]; up: [number, number, number]; fov: number; near: number; far: number; aspect: number };
+}
+
+export interface CapturedViewsResult {
+  format: "png" | "jpeg";
+  target: { scope: "scene" } | { scope: "object"; object_id: string };
+  width: number;
+  height: number;
+  views: CapturedView[];
+  contactSheet?: { dataUrl: string; width: number; height: number };
+}
 
 function readCssColor(host: HTMLElement, property: string, fallback: string): THREE.Color {
   const value = getComputedStyle(host).getPropertyValue(property).trim();
@@ -56,6 +73,61 @@ function createGeometry(primitive: PrimitiveType): THREE.BufferGeometry {
   }
 }
 
+function vectorTuple(value: THREE.Vector3): [number, number, number] {
+  return [value.x, value.y, value.z];
+}
+
+function flipPixelRows(pixels: Uint8Array, width: number, height: number): void {
+  const rowBytes = width * 4;
+  const temporary = new Uint8Array(rowBytes);
+  for (let top = 0, bottom = height - 1; top < bottom; top += 1, bottom -= 1) {
+    const topOffset = top * rowBytes;
+    const bottomOffset = bottom * rowBytes;
+    temporary.set(pixels.subarray(topOffset, topOffset + rowBytes));
+    pixels.copyWithin(topOffset, bottomOffset, bottomOffset + rowBytes);
+    pixels.set(temporary, bottomOffset);
+  }
+}
+
+function canvasDataUrl(canvas: HTMLCanvasElement, format: "png" | "jpeg"): string {
+  const mimeType = format === "jpeg" ? "image/jpeg" : "image/png";
+  return format === "jpeg" ? canvas.toDataURL(mimeType, 0.92) : canvas.toDataURL(mimeType);
+}
+
+function loadDataUrlImage(dataUrl: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Could not assemble the capture contact sheet."));
+    image.src = dataUrl;
+  });
+}
+
+async function makeContactSheet(views: readonly CapturedView[], maxDimension: number, format: "png" | "jpeg"): Promise<{ dataUrl: string; width: number; height: number }> {
+  const columns = Math.ceil(Math.sqrt(views.length));
+  const rows = Math.ceil(views.length / columns);
+  const scale = Math.min(1, maxDimension / (columns * views[0]!.width), maxDimension / (rows * views[0]!.height));
+  const cellWidth = Math.max(1, Math.floor(views[0]!.width * scale));
+  const cellHeight = Math.max(1, Math.floor(views[0]!.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = columns * cellWidth;
+  canvas.height = rows * cellHeight;
+  const context = canvas.getContext("2d", { alpha: false });
+  if (!context) throw new Error("Could not create a 2D canvas for the contact sheet.");
+  context.fillStyle = "#e8eaee";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  for (const [index, view] of views.entries()) {
+    const image = await loadDataUrlImage(view.dataUrl);
+    context.drawImage(image, (index % columns) * cellWidth, Math.floor(index / columns) * cellHeight, cellWidth, cellHeight);
+    image.onload = null;
+    image.onerror = null;
+  }
+  const result = { dataUrl: canvasDataUrl(canvas, format), width: canvas.width, height: canvas.height };
+  canvas.width = 0;
+  canvas.height = 0;
+  return result;
+}
+
 class DesignViewport {
   private canvas: HTMLCanvasElement | null = null;
   private host: HTMLElement | null = null;
@@ -73,6 +145,8 @@ class DesignViewport {
   private readonly pendingAssetLoads = new Map<string, string>();
   private bridge: DesignViewportBridge | null = null;
   private renderScheduled = false;
+  private captureInProgress = false;
+  private renderAfterCapture = false;
   private lastRenderAt = 0;
   private fpsResetTimer: number | null = null;
   private contextLost = false;
@@ -235,6 +309,146 @@ class DesignViewport {
     link.download = "nexora-scene.glb";
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async captureViews(request: CaptureViewsCommand, maxImageDimension: number): Promise<CapturedViewsResult> {
+    const renderer = this.renderer;
+    if (!renderer || !this.scene || !this.camera || this.contextLost) throw new Error("The 3D renderer is not ready for capture.");
+    if (this.captureInProgress) throw new Error("A view capture is already in progress.");
+    if (request.object_id && this.pendingAssetLoads.has(request.object_id)) throw new Error("Wait for the selected GLB model to finish loading before capture.");
+    if (!request.object_id && this.pendingAssetLoads.size > 0) throw new Error("Wait for imported GLB models to finish loading before capturing the whole scene.");
+
+    const selected = request.object_id ? this.meshes.get(request.object_id) : undefined;
+    if (request.object_id && !selected) throw new Error(`Object "${request.object_id}" is not available in the viewport.`);
+    if (request.object_id && selected && !selected.visible) throw new Error("The selected object is hidden; show it before capture.");
+    const sourceRoots = request.object_id
+      ? [selected!]
+      : Array.from(this.meshes.values()).filter((object) => object.visible);
+    if (sourceRoots.length === 0) throw new Error("There are no visible models to capture.");
+
+    const background = new THREE.Color(0xe8eaee);
+    const captureScene = new THREE.Scene();
+    captureScene.background = background;
+    captureScene.add(new THREE.AmbientLight(0xffffff, 1.8));
+    const key = new THREE.DirectionalLight(0xffffff, 1.25);
+    key.position.set(4, 7, 6);
+    captureScene.add(key);
+    const fill = new THREE.DirectionalLight(0xffffff, 0.55);
+    fill.position.set(-5, 3, -4);
+    captureScene.add(fill);
+    const clonedRoots = sourceRoots.map((root) => root.clone(true));
+    clonedRoots.forEach((root) => captureScene.add(root));
+    captureScene.updateMatrixWorld(true);
+    const bounds = new THREE.Box3();
+    clonedRoots.forEach((root) => bounds.expandByObject(root));
+    if (bounds.isEmpty()) throw new Error("The selected model has no renderable bounds.");
+    const center = bounds.getCenter(new THREE.Vector3());
+    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+    const aspect = request.width / request.height;
+    const fov = 35;
+    const verticalFov = THREE.MathUtils.degToRad(fov);
+    const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * aspect);
+    const distance = Math.max(0.1, sphere.radius * 1.18 / Math.sin(Math.min(verticalFov, horizontalFov) / 2));
+    const near = Math.max(0.01, distance - sphere.radius * 1.5);
+    const far = distance + sphere.radius * 2.5;
+    const directionByView: Readonly<Record<CaptureViewAngle, THREE.Vector3>> = {
+      front: new THREE.Vector3(0, 0, 1),
+      back: new THREE.Vector3(0, 0, -1),
+      left: new THREE.Vector3(-1, 0, 0),
+      right: new THREE.Vector3(1, 0, 0),
+      top: new THREE.Vector3(0, 1, 0),
+      three_quarter: new THREE.Vector3(1, 0.72, 1).normalize(),
+    };
+
+    const target = new THREE.WebGLRenderTarget(request.width, request.height, {
+      format: THREE.RGBAFormat,
+      type: THREE.UnsignedByteType,
+      depthBuffer: true,
+      stencilBuffer: false,
+      generateMipmaps: false,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
+    target.texture.colorSpace = THREE.SRGBColorSpace;
+
+    const previousTarget = renderer.getRenderTarget();
+    const previousViewport = renderer.getViewport(new THREE.Vector4());
+    const previousScissor = renderer.getScissor(new THREE.Vector4());
+    const previousScissorTest = renderer.getScissorTest();
+    const previousClearColor = renderer.getClearColor(new THREE.Color()).clone();
+    const previousClearAlpha = renderer.getClearAlpha();
+    const previousAutoClear = renderer.autoClear;
+    const views: CapturedView[] = [];
+    this.captureInProgress = true;
+    this.renderAfterCapture = false;
+
+    try {
+      renderer.autoClear = true;
+      renderer.setRenderTarget(target);
+      renderer.setViewport(0, 0, request.width, request.height);
+      renderer.setScissorTest(false);
+      renderer.setClearColor(background, 1);
+      for (const view of request.views) {
+        const direction = directionByView[view];
+        const camera = new THREE.PerspectiveCamera(fov, aspect, near, far);
+        if (view === "top") camera.up.set(0, 0, -1);
+        camera.position.copy(center).addScaledVector(direction, distance);
+        camera.lookAt(center);
+        camera.updateMatrixWorld(true);
+        renderer.setRenderTarget(target);
+        renderer.setViewport(0, 0, request.width, request.height);
+        renderer.clear(true, true, true);
+        renderer.render(captureScene, camera);
+        const pixels = new Uint8Array(request.width * request.height * 4);
+        await renderer.readRenderTargetPixelsAsync(target, 0, 0, request.width, request.height, pixels);
+        flipPixelRows(pixels, request.width, request.height);
+        const canvas = document.createElement("canvas");
+        canvas.width = request.width;
+        canvas.height = request.height;
+        const context = canvas.getContext("2d", { alpha: false });
+        if (!context) throw new Error("Could not create a 2D canvas for the captured view.");
+        context.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength), request.width, request.height), 0, 0);
+        const up = camera.up.clone();
+        const dataUrl = canvasDataUrl(canvas, request.format);
+        canvas.width = 0;
+        canvas.height = 0;
+        views.push({
+          view,
+          dataUrl,
+          width: request.width,
+          height: request.height,
+          camera: { position: vectorTuple(camera.position), target: vectorTuple(center), up: vectorTuple(up), fov, near, far, aspect },
+        });
+      }
+      const result: CapturedViewsResult = {
+        format: request.format,
+        target: request.object_id ? { scope: "object", object_id: request.object_id } : { scope: "scene" },
+        width: request.width,
+        height: request.height,
+        views,
+        ...(request.contact_sheet ? { contactSheet: await makeContactSheet(views, maxImageDimension, request.format) } : {}),
+      };
+      return result;
+    } finally {
+      try {
+        if (this.renderer === renderer) {
+          renderer.setRenderTarget(previousTarget);
+          renderer.setViewport(previousViewport);
+          renderer.setScissor(previousScissor);
+          renderer.setScissorTest(previousScissorTest);
+          renderer.setClearColor(previousClearColor, previousClearAlpha);
+          renderer.autoClear = previousAutoClear;
+        }
+      } finally {
+        captureScene.clear();
+        target.dispose();
+        this.captureInProgress = false;
+        if (this.renderAfterCapture) {
+          this.renderAfterCapture = false;
+          this.scheduleRender();
+        }
+      }
+    }
   }
 
   private initialize(): boolean {
@@ -496,6 +710,10 @@ class DesignViewport {
   }
 
   private readonly scheduleRender = (): void => {
+    if (this.captureInProgress) {
+      this.renderAfterCapture = true;
+      return;
+    }
     if (this.renderScheduled || this.contextLost || !this.renderer) return;
     this.renderScheduled = true;
     window.requestAnimationFrame(() => {
@@ -505,9 +723,13 @@ class DesignViewport {
   };
 
   private renderNow(): void {
+    if (this.captureInProgress) {
+      this.renderAfterCapture = true;
+      return;
+    }
     const renderer = this.renderer;
     const scene = this.scene;
-    const camera = this.camera;
+          const camera = this.camera;
     if (!renderer || !scene || !camera || this.contextLost) return;
     const start = performance.now();
     renderer.info.reset();
@@ -532,6 +754,8 @@ class DesignViewport {
       this.canvas.dataset.renderMs = next.renderMs.toFixed(2);
       this.canvas.dataset.renderedTriangles = String(next.triangles);
       this.canvas.dataset.drawCalls = String(next.drawCalls);
+      this.canvas.dataset.cameraPosition = camera.position.toArray().map((value) => value.toFixed(6)).join(",");
+      this.canvas.dataset.cameraTarget = this.controls?.target.toArray().map((value) => value.toFixed(6)).join(",") ?? "";
     }
     if (this.fpsResetTimer !== null) window.clearTimeout(this.fpsResetTimer);
     this.fpsResetTimer = window.setTimeout(() => {
@@ -562,6 +786,11 @@ export function updateDesignViewport(bridge: DesignViewportBridge): void {
 export async function exportDesignGlb(): Promise<void> {
   if (!activeViewport) throw new Error("The 3D scene is not ready yet.");
   await activeViewport.exportGlb();
+}
+
+export async function captureDesignViews(request: CaptureViewsCommand, maxImageDimension: number): Promise<CapturedViewsResult> {
+  if (!activeViewport) throw new Error("The 3D scene is not ready yet.");
+  return activeViewport.captureViews(request, maxImageDimension);
 }
 
 export function getDesignWebGLRenderer(): THREE.WebGLRenderer | null {
