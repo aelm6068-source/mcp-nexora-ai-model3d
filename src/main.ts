@@ -1,10 +1,12 @@
 import "./styles.css";
 import { getViewportMetrics } from "./renderer-metrics";
-import { LEVEL_LIMITS, QUALITY_LEVELS, type QualityLevel } from "./engine/limits";
+import { checkGlbFileSize, LEVEL_LIMITS, QUALITY_LEVELS, type QualityLevel } from "./engine/limits";
 import { CommandEngine, type OperationResult } from "./engine/engine";
 import type { Material, Transform } from "./engine/schemas";
 import type { DesignViewportBridge, EditorTool } from "./design-bridge";
-import { deleteStoredDesign, readStoredDesign, writeStoredDesign, type StoredDesign, type StoredProjectMetadata } from "./design-storage";
+import { deleteStoredAsset, deleteStoredAssets, deleteStoredDesign, readStoredAssets, readStoredDesign, writeStoredAsset, writeStoredDesign, type StoredDesign, type StoredGlbAsset, type StoredProjectMetadata } from "./design-storage";
+import type { GlbPreparationResult } from "./glb-import";
+import type { ImportSource } from "./engine/schemas";
 
 type ThemeId = "coral" | "paper" | "sun" | "night";
 type Locale = "ar" | "en";
@@ -191,6 +193,37 @@ const copy = {
     moveTool: "تحريك",
     rotateTool: "تدوير",
     scaleTool: "تحجيم",
+    importGlb: "استيراد GLB",
+    importGlbTitle: "استيراد مجسم GLB",
+    chooseGlbFile: "اختيار ملف GLB",
+    dropGlbFile: "أو اسحب ملف GLB وأفلته هنا",
+    remoteGlbUrl: "رابط GLB",
+    loadRemoteGlb: "تحميل الرابط",
+    maxDimension: "أكبر بُعد بالمتر",
+    optimization: "التحسين المحلي",
+    optimizeAuto: "تلقائي",
+    optimizeOff: "إيقاف",
+    analyzeGlb: "تحليل ومعاينة",
+    confirmImport: "تأكيد الاستيراد",
+    cancel: "إلغاء",
+    glbAnalysis: "تحليل النموذج",
+    originalTriangles: "المثلثات قبل التحسين",
+    optimizedTriangles: "المثلثات بعد التحسين",
+    originalMeshes: "عدد المجسمات",
+    originalFileSize: "حجم الملف الأصلي",
+    optimizedFileSize: "حجم النسخة المحسنة",
+    textureDetails: "الصور والخامات",
+    missingMaterials: "بدائيات بلا خامة",
+    perMeshTriangles: "المثلثات لكل شبكة",
+    optimizationNotes: "ملاحظات التحسين",
+    importReady: "المعاينة جاهزة. لن يُضاف النموذج إلا بعد التأكيد.",
+    importWorking: "جارٍ تحليل GLB محليًا…",
+    importSucceeded: "تم استيراد النموذج وحفظ أصله على هذا الجهاز.",
+    importSourceRequired: "اختر ملف GLB أو أدخل رابطًا أولًا.",
+    invalidGlbType: "اختر ملفًا بامتداد GLB.",
+    glbImportFailed: "تعذر استيراد GLB",
+    glbDropHint: "أفلت ملف GLB هنا",
+    noRenderer: "العارض غير جاهز بعد؛ انتظر لحظة ثم أعد المحاولة.",
     localSaveFailed: "تعذر حفظ المشهد محليًا؛ تحقق من مساحة المتصفح.",
   },
   en: {
@@ -334,6 +367,37 @@ const copy = {
     moveTool: "Move",
     rotateTool: "Rotate",
     scaleTool: "Scale",
+    importGlb: "Import GLB",
+    importGlbTitle: "Import a GLB model",
+    chooseGlbFile: "Choose a GLB file",
+    dropGlbFile: "or drag and drop a GLB file here",
+    remoteGlbUrl: "GLB URL",
+    loadRemoteGlb: "Load URL",
+    maxDimension: "Largest dimension (metres)",
+    optimization: "Local optimization",
+    optimizeAuto: "Automatic",
+    optimizeOff: "Off",
+    analyzeGlb: "Analyze and preview",
+    confirmImport: "Confirm import",
+    cancel: "Cancel",
+    glbAnalysis: "Model analysis",
+    originalTriangles: "Triangles before optimization",
+    optimizedTriangles: "Triangles after optimization",
+    originalMeshes: "Mesh count",
+    originalFileSize: "Original file size",
+    optimizedFileSize: "Optimized file size",
+    textureDetails: "Images and materials",
+    missingMaterials: "Primitives without a material",
+    perMeshTriangles: "Triangles per mesh",
+    optimizationNotes: "Optimization notes",
+    importReady: "Preview is ready. The model is added only after confirmation.",
+    importWorking: "Analyzing GLB locally…",
+    importSucceeded: "Model imported and its original saved on this device.",
+    importSourceRequired: "Choose a GLB file or enter a URL first.",
+    invalidGlbType: "Choose a file with the .glb extension.",
+    glbImportFailed: "Could not import GLB",
+    glbDropHint: "Drop a GLB file here",
+    noRenderer: "The viewer is not ready yet; wait a moment and try again.",
     localSaveFailed: "Could not save the scene locally; check browser storage space.",
   },
 } as const;
@@ -539,6 +603,18 @@ let commandConsoleDraft = '{"command":"add_primitive","primitive":"cube","name":
 let commandConsoleFeedback = "";
 let persistenceWarning = false;
 let designLoadInProgress: string | null = null;
+let storedGlbAssets: StoredGlbAsset[] = [];
+let glbImportDialogOpen = false;
+let selectedGlbFile: File | null = null;
+let glbUrlDraft = "";
+let glbImportStatus = "";
+let glbImportError = "";
+let glbImportPending = false;
+let glbOptimizeMode: "auto" | "off" = "auto";
+let glbMaxDimensionMeters = 2;
+let preparedGlb: GlbPreparationResult | null = null;
+let preparedGlbSource: ImportSource | null = null;
+let preparedGlbName = "";
 let deferredInstallPrompt: InstallPromptEvent | null = null;
 let pwaRegistration: ServiceWorkerRegistration | null = null;
 let updateAvailable = false;
@@ -754,6 +830,7 @@ function getProject(id: string): Project | undefined {
 function designBridge(): DesignViewportBridge {
   return {
     objects: activeEngine?.getScene().objects ?? [],
+    assets: new Map(storedGlbAssets.map((asset) => [asset.assetId, asset.optimized])),
     selectedId: selectedObjectId,
     hiddenIds: hiddenObjectIds,
     tool: activeTool,
@@ -772,6 +849,7 @@ function ensureDesignSession(project: Project): void {
   if (activeDesignId === project.id && activeEngine) return;
   activeDesignId = project.id;
   activeEngine = new CommandEngine(project.level);
+  storedGlbAssets = [];
   selectedObjectId = null;
   hiddenObjectIds = new Set();
   activeTool = "select";
@@ -780,9 +858,10 @@ function ensureDesignSession(project: Project): void {
   persistenceWarning = false;
   designLoadInProgress = project.id;
 
-  void readStoredDesign(project.id).then((stored) => {
+  void Promise.all([readStoredDesign(project.id), readStoredAssets(project.id)]).then(([stored, assets]) => {
     const route = getRoute();
     if (activeDesignId !== project.id || route.kind !== "design" || route.id !== project.id) return;
+    storedGlbAssets = assets;
     if (stored) {
       try {
         if (stored.schemaVersion !== 1 || stored.id !== project.id || stored.scene.level !== project.level) {
@@ -835,6 +914,206 @@ function persistActiveDesign(): void {
       render();
     }
   });
+}
+
+async function discardPreparedGlb(): Promise<void> {
+  const previous = preparedGlb;
+  preparedGlb = null;
+  preparedGlbSource = null;
+  preparedGlbName = "";
+  if (previous) {
+    const importer = await import("./glb-import");
+    importer.disposePreparedGlb(previous);
+  }
+}
+
+async function readBoundedRemoteGlb(response: Response, level: QualityLevel): Promise<Blob> {
+  const allowed = LEVEL_LIMITS[level].glbFileBytes;
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isSafeInteger(declaredLength) && declaredLength > allowed) {
+    void response.body?.cancel();
+    throw new Error(`GLB file size limit exceeded: ${declaredLength.toLocaleString("en-US")} bytes requested; ${allowed.toLocaleString("en-US")} bytes allowed for level ${level}.`);
+  }
+  if (!response.body) {
+    const blob = await response.blob();
+    const checked = checkGlbFileSize(blob.size, level);
+    if (!checked.ok) throw new Error(checked.failure.message);
+    return blob;
+  }
+  const reader = response.body.getReader();
+  const chunks: ArrayBuffer[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > allowed) {
+        await reader.cancel();
+        throw new Error(`GLB file size limit exceeded: more than ${allowed.toLocaleString("en-US")} bytes received; ${allowed.toLocaleString("en-US")} bytes allowed for level ${level}.`);
+      }
+      chunks.push(part.value.slice().buffer);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return new Blob(chunks, { type: response.headers.get("content-type") || "model/gltf-binary" });
+}
+
+async function analyzeGlbSource(): Promise<void> {
+  const projectId = activeDesignId;
+  const project = projectId ? getProject(projectId) : undefined;
+  if (!project || !activeEngine || designLoadInProgress === projectId) {
+    glbImportError = t("noRenderer");
+    render();
+    return;
+  }
+  const file = selectedGlbFile;
+  const urlText = glbUrlDraft.trim();
+  if (!file && !urlText) {
+    glbImportError = t("importSourceRequired");
+    render();
+    return;
+  }
+  if (!Number.isFinite(glbMaxDimensionMeters) || glbMaxDimensionMeters < 0.1 || glbMaxDimensionMeters > 100) {
+    glbImportError = activeLocale === "ar" ? "أدخل أكبر بُعد بين 0.1 و100 متر." : "Enter a largest dimension from 0.1 to 100 metres.";
+    render();
+    return;
+  }
+  if (file && !file.name.toLowerCase().endsWith(".glb")) {
+    glbImportError = t("invalidGlbType");
+    render();
+    return;
+  }
+
+  await discardPreparedGlb();
+  glbImportError = "";
+  glbImportStatus = t("importWorking");
+  glbImportPending = true;
+  render();
+  try {
+    let blob: Blob;
+    let source: ImportSource;
+    let resourceBaseUrl: string | undefined;
+    let displayName: string;
+    if (file) {
+      const fileCheck = checkGlbFileSize(file.size, project.level);
+      if (!fileCheck.ok) throw new Error(fileCheck.failure.message);
+      blob = file;
+      source = { kind: "local", fileName: file.name };
+      displayName = file.name.replace(/\.glb$/i, "") || "Imported model";
+    } else {
+      let url: URL;
+      try {
+        url = new URL(urlText);
+      } catch {
+        throw new Error(activeLocale === "ar" ? "أدخل رابطًا صالحًا بصيغة HTTP أو HTTPS." : "Enter a valid HTTP or HTTPS URL.");
+      }
+      if (url.protocol !== "https:" && url.protocol !== "http:") {
+        throw new Error(activeLocale === "ar" ? "يجب أن يبدأ الرابط بـ HTTP أو HTTPS." : "The URL must use HTTP or HTTPS.");
+      }
+      const response = await fetch(url.href, { mode: "cors", credentials: "omit", redirect: "follow" });
+      if (!response.ok) throw new Error(`Remote server returned HTTP ${response.status}.`);
+      blob = await readBoundedRemoteGlb(response, project.level);
+      source = { kind: "url", url: url.href };
+      resourceBaseUrl = new URL(".", url.href).href;
+      displayName = decodeURIComponent(url.pathname.split("/").filter(Boolean).at(-1) ?? "Imported model").replace(/\.glb$/i, "") || url.hostname;
+    }
+
+    const viewportModule = await loadViewportModule();
+    const renderer = viewportModule.getDesignWebGLRenderer();
+    if (!renderer) throw new Error(t("noRenderer"));
+    const importer = await import("./glb-import");
+    const result = await importer.prepareGlbImport(blob, {
+      level: project.level,
+      currentSceneTriangles: activeEngine.getSummary().sceneTriangles,
+      maxDimensionMeters: glbMaxDimensionMeters,
+      optimize: glbOptimizeMode,
+      renderer,
+      resourceBaseUrl,
+    });
+    if (activeDesignId !== projectId || !glbImportDialogOpen) {
+      importer.disposePreparedGlb(result);
+      return;
+    }
+    preparedGlb = result;
+    preparedGlbSource = source;
+    preparedGlbName = displayName.slice(0, 60);
+    glbImportStatus = result.accepted ? t("importReady") : "";
+    glbImportError = "";
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    glbImportError = /failed to fetch|networkerror|cors|cross-origin|load failed/i.test(message)
+      ? `${activeLocale === "ar" ? "تعذر الوصول للرابط بسبب الشبكة أو سياسة CORS. استخدم رابطًا يسمح بالوصول من هذا الموقع أو اختر ملفًا محليًا." : "The URL could not be fetched because of network or CORS restrictions. Use a CORS-enabled URL or choose a local file."} ${message}`
+      : `${t("glbImportFailed")}: ${message}`;
+    glbImportStatus = "";
+  } finally {
+    glbImportPending = false;
+    if (activeDesignId === projectId && glbImportDialogOpen) render();
+  }
+}
+
+async function confirmGlbImport(): Promise<void> {
+  const requestedProjectId = activeDesignId;
+  const project = requestedProjectId ? getProject(requestedProjectId) : undefined;
+  const result = preparedGlb;
+  const source = preparedGlbSource;
+  if (!project || !result?.accepted || !source || !activeEngine || glbImportPending) return;
+  const projectId = project.id;
+  glbImportPending = true;
+  glbImportError = "";
+  glbImportStatus = t("importWorking");
+  render();
+  const assetId = typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `asset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const asset: StoredGlbAsset = {
+    projectId,
+    assetId,
+    fileName: `${preparedGlbName || "model"}.glb`,
+    sourceKind: source.kind,
+    sourceLabel: source.kind === "local" ? source.fileName : source.url,
+    original: result.original,
+    optimized: result.optimized,
+    analysis: result.analysis,
+    savedAt: new Date().toISOString(),
+  };
+  try {
+    await writeStoredAsset(asset);
+    if (activeDesignId !== projectId || !activeEngine) throw new Error("The active project changed before import completed.");
+    const commandResult = runEditorCommand({
+      command: "import_glb",
+      assetId,
+      name: preparedGlbName || "Imported model",
+      source,
+      triangles: result.analysis.triangles,
+      meshCount: result.analysis.meshes,
+      fileSizeBytes: result.analysis.originalBytes,
+      optimizedFileSizeBytes: result.analysis.optimizedBytes,
+      imageCount: result.analysis.imageCount,
+      missingMaterialCount: result.analysis.missingMaterialCount,
+      optimize: glbOptimizeMode,
+      maxDimensionMeters: glbMaxDimensionMeters,
+    }, "user");
+    if (!commandResult?.ok || !activeEngine.getScene().objects.some((object) => object.primitive === "imported" && object.assetId === assetId)) {
+      await deleteStoredAsset(projectId, assetId);
+      glbImportError = commandResult && !commandResult.ok ? commandResult.error.message : t("glbImportFailed");
+      glbImportStatus = "";
+      return;
+    }
+    storedGlbAssets = [...storedGlbAssets, asset];
+    glbImportStatus = t("importSucceeded");
+    await discardPreparedGlb();
+    selectedGlbFile = null;
+    glbUrlDraft = "";
+    glbImportDialogOpen = false;
+    render();
+  } catch (error) {
+    await deleteStoredAsset(projectId, assetId).catch(() => undefined);
+    glbImportError = `${t("glbImportFailed")}: ${error instanceof Error ? error.message : String(error)}`;
+    glbImportStatus = "";
+  } finally {
+    glbImportPending = false;
+    if (glbImportDialogOpen) render();
+  }
 }
 
 function addActivity(command: string, actor: "user" | "console", success: boolean): void {
@@ -1126,6 +1405,52 @@ function renderNewProjectScreen(): string {
     </main>`;
 }
 
+function formatFileSize(bytes: number): string {
+  const units = ["B", "KiB", "MiB"];
+  let amount = bytes;
+  let unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) {
+    amount /= 1024;
+    unit += 1;
+  }
+  return `${new Intl.NumberFormat(activeLocale === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 1, numberingSystem: "latn" }).format(amount)} ${units[unit]}`;
+}
+
+function renderGlbImportDialog(project: Project): string {
+  if (!glbImportDialogOpen) return "";
+  const analysis = preparedGlb?.analysis;
+  const summary = analysis ? `
+    <section class="glb-analysis" aria-label="${t("glbAnalysis")}">
+      <h3>${t("glbAnalysis")}</h3>
+      <dl class="glb-analysis-grid">
+        <div><dt>${t("originalTriangles")}</dt><dd>${numberFormat(analysis.originalTriangles)}</dd></div>
+        <div><dt>${t("optimizedTriangles")}</dt><dd>${numberFormat(analysis.triangles)}</dd></div>
+        <div><dt>${t("originalMeshes")}</dt><dd>${numberFormat(analysis.originalMeshes)}</dd></div>
+        <div><dt>${t("originalFileSize")}</dt><dd>${formatFileSize(analysis.originalBytes)}</dd></div>
+        <div><dt>${t("optimizedFileSize")}</dt><dd>${formatFileSize(analysis.optimizedBytes)}</dd></div>
+        <div><dt>${t("missingMaterials")}</dt><dd>${numberFormat(analysis.missingMaterialCount)}</dd></div>
+      </dl>
+      <div class="glb-mesh-breakdown"><strong>${t("perMeshTriangles")}</strong><ul>${analysis.meshDetails.map((mesh) => `<li>${escapeHtml(mesh.name)}: ${numberFormat(mesh.originalTriangles)} → ${numberFormat(mesh.triangles)}</li>`).join("")}</ul></div>
+      <div class="glb-texture-list"><strong>${t("textureDetails")}</strong>${analysis.textures.length
+        ? `<ul>${analysis.textures.map((texture) => `<li>${escapeHtml(texture.name)}: ${numberFormat(texture.width)} × ${numberFormat(texture.height)}${texture.resized ? ` → ${numberFormat(texture.optimizedWidth)} × ${numberFormat(texture.optimizedHeight)}` : ""} px</li>`).join("")}</ul>`
+        : `<p>0</p>`}</div>
+      ${analysis.optimizationNotes.length ? `<div class="glb-optimization-notes"><strong>${t("optimizationNotes")}</strong><ul>${analysis.optimizationNotes.map((note) => `<li>${escapeHtml(note)}</li>`).join("")}</ul></div>` : ""}
+      ${preparedGlb?.rejectionReasons.length ? `<ul class="glb-rejections" role="alert">${preparedGlb.rejectionReasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>` : `<p class="glb-ready-note" role="status">${t("importReady")}</p>`}
+    </section>` : "";
+  const limit = LEVEL_LIMITS[project.level].glbFileBytes;
+  return `<div class="glb-import-backdrop" data-action="glb-import-backdrop"><section class="glb-import-panel" role="dialog" aria-modal="true" aria-labelledby="glb-import-heading">
+    <header class="command-console-heading"><h2 id="glb-import-heading">${t("importGlbTitle")}</h2><button class="icon-button" type="button" data-action="close-glb-import" aria-label="${t("close")}" ${glbImportPending ? "disabled" : ""}>${t("close")}</button></header>
+    <form id="glb-import-form" novalidate>
+      <label class="glb-drop-zone ${selectedGlbFile ? "has-file" : ""}" for="glb-file" data-glb-drop-zone><span>${selectedGlbFile ? escapeHtml(selectedGlbFile.name) : t("dropGlbFile")}</span><span class="button-secondary">${t("chooseGlbFile")}</span><input id="glb-file" type="file" accept=".glb,model/gltf-binary" aria-label="${t("chooseGlbFile")}" ${glbImportPending ? "disabled" : ""} /></label>
+      <label class="field-label" for="glb-url">${t("remoteGlbUrl")}</label><div class="glb-url-row"><input class="text-input" id="glb-url" type="url" inputmode="url" dir="ltr" autocomplete="url" placeholder="https://example.com/model.glb" value="${escapeHtml(glbUrlDraft)}" ${glbImportPending ? "disabled" : ""} /><button class="button-secondary" type="button" data-action="load-glb-url" ${glbImportPending ? "disabled" : ""}>${t("loadRemoteGlb")}</button></div>
+      <div class="glb-options"><label class="property-number-field"><span>${t("maxDimension")}</span><input id="glb-max-dimension" type="number" min="0.1" max="100" step="0.1" value="${glbMaxDimensionMeters}" inputmode="decimal" ${glbImportPending ? "disabled" : ""} /></label><label class="glb-optimization-field"><span>${t("optimization")}</span><select id="glb-optimize" ${glbImportPending ? "disabled" : ""}><option value="auto" ${glbOptimizeMode === "auto" ? "selected" : ""}>${t("optimizeAuto")}</option><option value="off" ${glbOptimizeMode === "off" ? "selected" : ""}>${t("optimizeOff")}</option></select></label></div>
+      <p class="glb-limit-note">${t("originalFileSize")}: ${formatFileSize(limit)} ${activeLocale === "ar" ? "حد أقصى للمستوى" : "level file limit"} ${levelBadge(project.level)}</p>
+      <p class="glb-import-status" role="status" aria-live="polite">${escapeHtml(glbImportStatus)}</p><p class="glb-import-error" role="alert">${escapeHtml(glbImportError)}</p>
+      <div class="command-console-actions"><button class="button-primary" type="button" data-action="analyze-glb" ${glbImportPending ? "disabled" : ""}>${t("analyzeGlb")}</button>${analysis ? `<button class="button-primary" type="button" data-action="confirm-glb-import" ${!preparedGlb?.accepted || glbImportPending ? "disabled" : ""}>${t("confirmImport")}</button>` : ""}<button class="button-secondary" type="button" data-action="close-glb-import" ${glbImportPending ? "disabled" : ""}>${t("cancel")}</button></div>
+    </form>${summary}
+  </section></div>`;
+}
+
 function renderDesignScreen(project: Project): string {
   const limits = qualityLimits[project.level];
   const viewportMetrics = getViewportMetrics();
@@ -1151,6 +1476,7 @@ function renderDesignScreen(project: Project): string {
               <button class="tool-button ${activeTool === "rotate" ? "is-active" : ""}" type="button" data-action="set-tool" data-tool="rotate" aria-label="${t("rotateTool")}" title="${t("rotateTool")}" aria-pressed="${activeTool === "rotate"}">${icons.toolRotate}</button>
               <button class="tool-button ${activeTool === "scale" ? "is-active" : ""}" type="button" data-action="set-tool" data-tool="scale" aria-label="${t("scaleTool")}" title="${t("scaleTool")}" aria-pressed="${activeTool === "scale"}">${icons.toolScale}</button>
               <button class="toolbar-text-button" type="button" data-action="open-command-console" aria-label="${t("openCommandConsole")}"><span>JSON</span></button>
+              <button class="toolbar-text-button" type="button" data-action="import-glb" aria-label="${t("importGlb")}"><span>${t("importGlb")}</span></button>
               <button class="toolbar-text-button" type="button" data-action="export-glb" aria-label="${t("exportGlb")}"><span>GLB</span></button>
             </div>
           </div>
@@ -1169,6 +1495,7 @@ function renderDesignScreen(project: Project): string {
           </div>
         </aside>
       </div>
+      ${renderGlbImportDialog(project)}
       ${renderCommandConsole()}
     </main>`;
 }
@@ -1363,6 +1690,18 @@ app.addEventListener("click", (event: MouseEvent) => {
     focusAfterRender('[data-action="open-settings"]');
     return;
   }
+  const glbBackdrop = target.closest<HTMLElement>(".glb-import-backdrop");
+  if (glbBackdrop && target === glbBackdrop && !glbImportPending) {
+    glbImportDialogOpen = false;
+    selectedGlbFile = null;
+    glbUrlDraft = "";
+    glbImportStatus = "";
+    glbImportError = "";
+    void discardPreparedGlb();
+    render();
+    focusAfterRender('[data-action="import-glb"]');
+    return;
+  }
   const commandBackdrop = target.closest<HTMLElement>(".command-console-backdrop");
   if (commandBackdrop && target === commandBackdrop) {
     commandConsoleOpen = false;
@@ -1411,6 +1750,30 @@ app.addEventListener("click", (event: MouseEvent) => {
     commandConsoleOpen = false;
     render();
     focusAfterRender('[data-action="open-command-console"]');
+  } else if (action === "import-glb") {
+    glbImportDialogOpen = true;
+    selectedGlbFile = null;
+    glbUrlDraft = "";
+    glbImportStatus = "";
+    glbImportError = "";
+    void discardPreparedGlb();
+    render();
+    focusAfterRender("#glb-url");
+  } else if (action === "close-glb-import") {
+    if (glbImportPending) return;
+    glbImportDialogOpen = false;
+    selectedGlbFile = null;
+    glbUrlDraft = "";
+    glbImportStatus = "";
+    glbImportError = "";
+    void discardPreparedGlb();
+    render();
+    focusAfterRender('[data-action="import-glb"]');
+  } else if (action === "analyze-glb" || action === "load-glb-url") {
+    if (action === "load-glb-url") selectedGlbFile = null;
+    void analyzeGlbSource();
+  } else if (action === "confirm-glb-import") {
+    void confirmGlbImport();
   } else if (action === "set-tool") {
     const tool = control.dataset.tool;
     if (tool === "select" || tool === "move" || tool === "rotate" || tool === "scale") {
@@ -1479,6 +1842,7 @@ app.addEventListener("click", (event: MouseEvent) => {
     if (projectId) {
       projects = projects.filter((project) => project.id !== projectId);
       void deleteStoredDesign(projectId).catch(() => undefined);
+      void deleteStoredAssets(projectId).catch(() => undefined);
       pendingDeleteId = null;
       saveProjects();
       render();
@@ -1493,6 +1857,22 @@ app.addEventListener("input", (event: Event) => {
   const target = event.target;
   if (target instanceof HTMLTextAreaElement && target.id === "command-json") {
     commandConsoleDraft = target.value;
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === "glb-url") {
+    glbUrlDraft = target.value;
+    selectedGlbFile = null;
+    const fileInput = app.querySelector<HTMLInputElement>("#glb-file");
+    if (fileInput) fileInput.value = "";
+    if (glbImportError || glbImportStatus || preparedGlb) {
+      glbImportError = "";
+      glbImportStatus = "";
+      void discardPreparedGlb();
+    }
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === "glb-max-dimension") {
+    glbMaxDimensionMeters = target.valueAsNumber;
     return;
   }
   if (target instanceof HTMLInputElement && target.id === "project-name") {
@@ -1512,6 +1892,37 @@ app.addEventListener("input", (event: Event) => {
       setProjectNameError(target, error);
     }
   }
+});
+
+app.addEventListener("dragover", (event: DragEvent) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const zone = target.closest<HTMLElement>("[data-glb-drop-zone]");
+  if (!zone || !event.dataTransfer?.types.includes("Files")) return;
+  event.preventDefault();
+  zone.classList.add("is-dragging");
+});
+
+app.addEventListener("dragleave", (event: DragEvent) => {
+  const target = event.target;
+  if (target instanceof Element) target.closest<HTMLElement>("[data-glb-drop-zone]")?.classList.remove("is-dragging");
+});
+
+app.addEventListener("drop", (event: DragEvent) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const zone = target.closest<HTMLElement>("[data-glb-drop-zone]");
+  if (!zone) return;
+  event.preventDefault();
+  zone.classList.remove("is-dragging");
+  const file = event.dataTransfer?.files[0];
+  if (!file) return;
+  selectedGlbFile = file;
+  glbUrlDraft = "";
+  glbImportStatus = "";
+  glbImportError = file.name.toLowerCase().endsWith(".glb") ? "" : t("invalidGlbType");
+  void discardPreparedGlb();
+  render();
 });
 
 app.addEventListener("compositionstart", (event: CompositionEvent) => {
@@ -1550,6 +1961,26 @@ app.addEventListener("focusout", (event: FocusEvent) => {
 
 app.addEventListener("change", (event: Event) => {
   const target = event.target;
+  if (target instanceof HTMLInputElement && target.id === "glb-file") {
+    selectedGlbFile = target.files?.[0] ?? null;
+    if (selectedGlbFile) {
+      glbUrlDraft = "";
+      glbImportError = "";
+      glbImportStatus = "";
+      void discardPreparedGlb();
+    }
+    render();
+    return;
+  }
+  if (target instanceof HTMLSelectElement && target.id === "glb-optimize") {
+    glbOptimizeMode = target.value === "off" ? "off" : "auto";
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === "glb-max-dimension") {
+    const value = target.valueAsNumber;
+    if (Number.isFinite(value) && value >= 0.1 && value <= 100) glbMaxDimensionMeters = value;
+    return;
+  }
   if (target instanceof HTMLInputElement && (target.dataset.objectNameId || target.dataset.transformField || target.dataset.materialField)) {
     commitObjectPropertyChange(target);
     return;
@@ -1564,6 +1995,11 @@ app.addEventListener("change", (event: Event) => {
 app.addEventListener("submit", (event: SubmitEvent) => {
   const target = event.target;
   if (!(target instanceof HTMLFormElement)) return;
+  if (target.id === "glb-import-form") {
+    event.preventDefault();
+    void analyzeGlbSource();
+    return;
+  }
   if (target.id === "command-console-form") {
     event.preventDefault();
     try {
@@ -1615,6 +2051,12 @@ app.addEventListener("submit", (event: SubmitEvent) => {
 window.addEventListener("hashchange", () => {
   setSettingsOpen(false);
   commandConsoleOpen = false;
+  glbImportDialogOpen = false;
+  selectedGlbFile = null;
+  glbUrlDraft = "";
+  glbImportStatus = "";
+  glbImportError = "";
+  void discardPreparedGlb();
   pendingDeleteId = null;
   render();
   const root = document.documentElement;
@@ -1627,6 +2069,33 @@ window.addEventListener("hashchange", () => {
 });
 
 document.addEventListener("keydown", (event: KeyboardEvent) => {
+  if (glbImportDialogOpen && event.key === "Escape" && !glbImportPending) {
+    event.preventDefault();
+    glbImportDialogOpen = false;
+    selectedGlbFile = null;
+    glbUrlDraft = "";
+    glbImportStatus = "";
+    glbImportError = "";
+    void discardPreparedGlb();
+    render();
+    focusAfterRender('[data-action="import-glb"]');
+    return;
+  }
+  if (glbImportDialogOpen && event.key === "Tab") {
+    const panel = app?.querySelector<HTMLElement>(".glb-import-panel");
+    const focusable = panel ? Array.from(panel.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')) : [];
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+    return;
+  }
   if (debugPanelOpen && event.key === "Escape") {
     event.preventDefault();
     debugPanelOpen = false;

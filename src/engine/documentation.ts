@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { addPrimitiveSchema, batchCommandSchema, deleteSchema, duplicateSchema, renameSchema, setMaterialSchema, setTransformSchema } from "./schemas";
+import { addPrimitiveSchema, batchCommandSchema, deleteSchema, duplicateSchema, importGlbSchema, renameSchema, setMaterialSchema, setTransformSchema } from "./schemas";
 import type { ExecutionMode } from "./engine";
 
 interface CommandDefinition {
@@ -45,6 +45,12 @@ const definitions: readonly CommandDefinition[] = [
     description: { ar: "حذف المجسم المحدد؛ يمكن استعادة العملية عبر Undo.", en: "Delete the selected object; the operation can be restored with Undo." },
     schema: deleteSchema,
     example: { command: "delete", id: "main-cube" },
+  },
+  {
+    name: "import_glb",
+    description: { ar: "تسجيل أصل GLB سبق تحليله محليًا بعد فرض حدود الحجم والمثلثات؛ تحليل الملف نفسه غير متزامن ويتم في واجهة الاستيراد.", en: "Register a locally analyzed GLB after file-size and triangle limits are enforced; parsing the binary asset is asynchronous in the import UI." },
+    schema: importGlbSchema,
+    example: { command: "import_glb", assetId: "asset-001", name: "Imported model", source: { kind: "local", fileName: "model.glb" }, triangles: 4_800, meshCount: 2, fileSizeBytes: 184_320, optimizedFileSizeBytes: 132_480, imageCount: 1, missingMaterialCount: 0, optimize: "auto", maxDimensionMeters: 2 },
   },
   {
     name: "batch",

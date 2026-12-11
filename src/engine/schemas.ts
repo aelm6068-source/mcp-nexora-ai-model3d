@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { PRIMITIVE_TYPES, QUALITY_LEVELS } from "./limits";
+import { PRIMITIVE_TYPES, QUALITY_LEVELS, SCENE_OBJECT_TYPES } from "./limits";
 
 const finiteCoordinate = z.number().finite().min(-100_000).max(100_000);
 const positiveScale = z.number().finite().min(0.001).max(1_000);
@@ -10,6 +10,7 @@ const objectNameSchema = z.string().min(1).max(60).regex(/\S/, "Name must contai
 
 export const qualityLevelSchema = z.enum(QUALITY_LEVELS);
 export const primitiveSchema = z.enum(PRIMITIVE_TYPES);
+export const sceneObjectTypeSchema = z.enum(SCENE_OBJECT_TYPES);
 
 export const transformSchema = z.strictObject({
   position: vector3Schema,
@@ -23,13 +24,31 @@ export const materialSchema = z.strictObject({
   roughness: z.number().finite().min(0).max(1),
 });
 
-export const sceneObjectSchema = z.strictObject({
+const sceneObjectBaseShape = {
   id: objectIdSchema,
-  primitive: primitiveSchema,
   name: objectNameSchema,
   transform: transformSchema,
   material: materialSchema,
+};
+
+export const primitiveObjectSchema = z.strictObject({
+  ...sceneObjectBaseShape,
+  primitive: primitiveSchema,
 });
+
+export const importedObjectSchema = z.strictObject({
+  ...sceneObjectBaseShape,
+  primitive: z.literal("imported"),
+  assetId: objectIdSchema,
+  triangles: z.number().int().positive().max(10_000_000),
+  meshCount: z.number().int().positive().max(100_000),
+  fileSizeBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  optimizedFileSizeBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  imageCount: z.number().int().nonnegative().max(100_000),
+  missingMaterialCount: z.number().int().nonnegative().max(100_000),
+});
+
+export const sceneObjectSchema = z.discriminatedUnion("primitive", [primitiveObjectSchema, importedObjectSchema]);
 
 export const sceneStateSchema = z.strictObject({
   level: qualityLevelSchema,
@@ -75,6 +94,32 @@ export const deleteSchema = z.strictObject({
   id: objectIdSchema,
 });
 
+const localImportSourceSchema = z.strictObject({
+  kind: z.literal("local"),
+  fileName: z.string().min(1).max(255),
+});
+const urlImportSourceSchema = z.strictObject({
+  kind: z.literal("url"),
+  url: z.url().refine((value) => /^https?:\/\//i.test(value), "URL source must use HTTP or HTTPS"),
+});
+export const importSourceSchema = z.discriminatedUnion("kind", [localImportSourceSchema, urlImportSourceSchema]);
+
+export const importGlbSchema = z.strictObject({
+  command: z.literal("import_glb"),
+  id: objectIdSchema.optional(),
+  assetId: objectIdSchema,
+  name: objectNameSchema,
+  source: importSourceSchema,
+  triangles: z.number().int().positive().max(10_000_000),
+  meshCount: z.number().int().positive().max(100_000),
+  fileSizeBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  optimizedFileSizeBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  imageCount: z.number().int().nonnegative().max(100_000),
+  missingMaterialCount: z.number().int().nonnegative().max(100_000),
+  optimize: z.enum(["auto", "off"]),
+  maxDimensionMeters: z.number().finite().min(0.1).max(100),
+});
+
 export const singleCommandSchema = z.discriminatedUnion("command", [
   addPrimitiveSchema,
   setTransformSchema,
@@ -82,6 +127,7 @@ export const singleCommandSchema = z.discriminatedUnion("command", [
   renameSchema,
   duplicateSchema,
   deleteSchema,
+  importGlbSchema,
 ]);
 
 export const batchCommandSchema = z.strictObject({
@@ -93,8 +139,12 @@ export const commandSchema = z.union([singleCommandSchema, batchCommandSchema]);
 
 export type Transform = z.infer<typeof transformSchema>;
 export type Material = z.infer<typeof materialSchema>;
+export type PrimitiveObjectData = z.infer<typeof primitiveObjectSchema>;
+export type ImportedObjectData = z.infer<typeof importedObjectSchema>;
 export type SceneObjectData = z.infer<typeof sceneObjectSchema>;
 export type SceneStateData = z.infer<typeof sceneStateSchema>;
+export type ImportGlbCommand = z.infer<typeof importGlbSchema>;
+export type ImportSource = z.infer<typeof importSourceSchema>;
 export type SingleCommand = z.infer<typeof singleCommandSchema>;
 export type BatchCommand = z.infer<typeof batchCommandSchema>;
 export type EngineCommand = z.infer<typeof commandSchema>;

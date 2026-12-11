@@ -5,16 +5,19 @@ export interface LevelLimits {
   objectTriangles: number;
   sceneTriangles: number;
   imageSize: number;
+  glbFileBytes: number;
 }
 
 export const LEVEL_LIMITS: Readonly<Record<QualityLevel, Readonly<LevelLimits>>> = Object.freeze({
-  weak: Object.freeze({ objectTriangles: 10_000, sceneTriangles: 50_000, imageSize: 1_024 }),
-  medium: Object.freeze({ objectTriangles: 50_000, sceneTriangles: 250_000, imageSize: 2_048 }),
-  strong: Object.freeze({ objectTriangles: 200_000, sceneTriangles: 1_000_000, imageSize: 4_096 }),
+  weak: Object.freeze({ objectTriangles: 10_000, sceneTriangles: 50_000, imageSize: 1_024, glbFileBytes: 8 * 1024 * 1024 }),
+  medium: Object.freeze({ objectTriangles: 50_000, sceneTriangles: 250_000, imageSize: 2_048, glbFileBytes: 24 * 1024 * 1024 }),
+  strong: Object.freeze({ objectTriangles: 200_000, sceneTriangles: 1_000_000, imageSize: 4_096, glbFileBytes: 48 * 1024 * 1024 }),
 });
 
 export const PRIMITIVE_TYPES = ["cube", "sphere", "cylinder", "cone", "plane", "torus"] as const;
 export type PrimitiveType = (typeof PRIMITIVE_TYPES)[number];
+export const SCENE_OBJECT_TYPES = [...PRIMITIVE_TYPES, "imported"] as const;
+export type SceneObjectType = (typeof SCENE_OBJECT_TYPES)[number];
 
 /** Triangle counts for the explicitly configured low-poly geometry used by the viewer. */
 export const PRIMITIVE_TRIANGLES: Readonly<Record<PrimitiveType, number>> = Object.freeze({
@@ -26,7 +29,7 @@ export const PRIMITIVE_TRIANGLES: Readonly<Record<PrimitiveType, number>> = Obje
   torus: 192,
 });
 
-export type LimitFailureCode = "OBJECT_TRIANGLE_LIMIT" | "SCENE_TRIANGLE_LIMIT" | "IMAGE_SIZE_LIMIT" | "INVALID_IMAGE_DIMENSIONS";
+export type LimitFailureCode = "OBJECT_TRIANGLE_LIMIT" | "SCENE_TRIANGLE_LIMIT" | "IMAGE_SIZE_LIMIT" | "INVALID_IMAGE_DIMENSIONS" | "GLB_FILE_SIZE_LIMIT";
 
 export interface LimitFailure {
   code: LimitFailureCode;
@@ -93,6 +96,33 @@ export function checkImageDimensions(width: number, height: number, level: Quali
       current: 0,
       attempted,
       message: `Image size limit exceeded: ${width} × ${height} px; maximum side is ${allowed.toLocaleString("en-US")} px for level ${level}.`,
+    },
+  };
+}
+
+export function checkGlbFileSize(fileSizeBytes: number, level: QualityLevel): LimitCheck {
+  const allowed = LEVEL_LIMITS[level].glbFileBytes;
+  if (!Number.isSafeInteger(fileSizeBytes) || fileSizeBytes < 0) {
+    return {
+      ok: false,
+      failure: {
+        code: "GLB_FILE_SIZE_LIMIT",
+        allowed,
+        current: 0,
+        attempted: fileSizeBytes,
+        message: `GLB file size must be a non-negative safe integer; received ${fileSizeBytes} bytes.`,
+      },
+    };
+  }
+  if (fileSizeBytes <= allowed) return { ok: true };
+  return {
+    ok: false,
+    failure: {
+      code: "GLB_FILE_SIZE_LIMIT",
+      allowed,
+      current: allowed,
+      attempted: fileSizeBytes,
+      message: `GLB file size limit exceeded: ${fileSizeBytes.toLocaleString("en-US")} bytes requested; ${allowed.toLocaleString("en-US")} bytes allowed for level ${level}.`,
     },
   };
 }

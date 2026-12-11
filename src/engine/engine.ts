@@ -1,4 +1,4 @@
-import { checkImageDimensions, checkObjectTriangleBudget, checkSceneTriangleBudget, LEVEL_LIMITS, PRIMITIVE_TRIANGLES, type LimitFailure, type QualityLevel, type PrimitiveType } from "./limits";
+import { checkGlbFileSize, checkImageDimensions, checkObjectTriangleBudget, checkSceneTriangleBudget, LEVEL_LIMITS, PRIMITIVE_TRIANGLES, type LimitFailure, type QualityLevel, type PrimitiveType, type SceneObjectType } from "./limits";
 import { commandSchema, sceneStateSchema, type Material, type SceneObjectData, type SceneStateData, type SingleCommand, type Transform } from "./schemas";
 import { COMMAND_NAMES, formatValidationError } from "./validation";
 
@@ -7,7 +7,7 @@ export type ExecutionMode = "local" | "guest" | "mcp";
 export interface ObjectSummary {
   id: string;
   name: string;
-  primitive: PrimitiveType;
+  primitive: SceneObjectType;
   triangles: number;
 }
 
@@ -15,20 +15,21 @@ export interface SceneSummary {
   level: QualityLevel;
   objectCount: number;
   sceneTriangles: number;
-  byPrimitive: Record<PrimitiveType, number>;
-  limits: Readonly<{ objectTriangles: number; sceneTriangles: number; imageSize: number }>;
+  byPrimitive: Record<SceneObjectType, number>;
+  limits: Readonly<{ objectTriangles: number; sceneTriangles: number; imageSize: number; glbFileBytes: number }>;
   objects: ObjectSummary[];
 }
 
 export interface EnvironmentSnapshot {
   mode: ExecutionMode;
   level: QualityLevel;
-  limits: Readonly<{ objectTriangles: number; sceneTriangles: number; imageSize: number }>;
+  limits: Readonly<{ objectTriangles: number; sceneTriangles: number; imageSize: number; glbFileBytes: number }>;
   counters: {
     objectCount: number;
     sceneTriangles: number;
     imageCount: number;
-    byPrimitive: Record<PrimitiveType, number>;
+    importedFileBytes: number;
+    byPrimitive: Record<SceneObjectType, number>;
   };
   availableCommands: readonly string[];
 }
@@ -100,15 +101,19 @@ function workingCopy(scene: SceneStateData): SceneStateData {
   return { level: scene.level, objects: [...scene.objects] };
 }
 
+function objectTriangles(object: SceneObjectData): number {
+  return object.primitive === "imported" ? object.triangles : PRIMITIVE_TRIANGLES[object.primitive];
+}
+
 function currentTriangles(scene: SceneStateData): number {
-  return scene.objects.reduce((sum, object) => sum + PRIMITIVE_TRIANGLES[object.primitive], 0);
+  return scene.objects.reduce((sum, object) => sum + objectTriangles(object), 0);
 }
 
 function summarize(scene: SceneStateData): SceneSummary {
-  const byPrimitive: Record<PrimitiveType, number> = { cube: 0, sphere: 0, cylinder: 0, cone: 0, plane: 0, torus: 0 };
+  const byPrimitive: Record<SceneObjectType, number> = { cube: 0, sphere: 0, cylinder: 0, cone: 0, plane: 0, torus: 0, imported: 0 };
   const objects = scene.objects.map((object) => {
     byPrimitive[object.primitive] += 1;
-    return { id: object.id, name: object.name, primitive: object.primitive, triangles: PRIMITIVE_TRIANGLES[object.primitive] };
+    return { id: object.id, name: object.name, primitive: object.primitive, triangles: objectTriangles(object) };
   });
   return {
     level: scene.level,
@@ -151,7 +156,7 @@ export class CommandEngine {
     const engine = new CommandEngine(parsed.data.level, options);
     const total = currentTriangles(parsed.data);
     for (const object of parsed.data.objects) {
-      const objectCheck = checkObjectTriangleBudget(PRIMITIVE_TRIANGLES[object.primitive], parsed.data.level);
+      const objectCheck = checkObjectTriangleBudget(objectTriangles(object), parsed.data.level);
       if (!objectCheck.ok) throw new RangeError(objectCheck.failure.message);
     }
     const sceneCheck = checkSceneTriangleBudget(0, total, parsed.data.level);
@@ -273,7 +278,7 @@ export class CommandEngine {
         const sourceIndex = scene.objects.findIndex((object) => object.id === command.id);
         if (sourceIndex < 0) return { ok: false, error: this.missingObject(command.id) };
         const source = scene.objects[sourceIndex]!;
-        const triangles = PRIMITIVE_TRIANGLES[source.primitive];
+        const triangles = objectTriangles(source);
         const objectCheck = checkObjectTriangleBudget(triangles, scene.level);
         if (!objectCheck.ok) return { ok: false, error: limitError(objectCheck.failure) };
         const sceneCheck = checkSceneTriangleBudget(currentTriangles(scene), triangles, scene.level);
@@ -284,6 +289,37 @@ export class CommandEngine {
         const index = scene.objects.length;
         scene.objects.push(duplicate);
         changes.push({ kind: "insert", index, object: duplicate });
+        return { ok: true, objectId: id };
+      }
+      case "import_glb": {
+        if (scene.objects.some((object) => object.id === command.id)) return { ok: false, error: { code: "DUPLICATE_ID", message: `Object id "${command.id}" already exists.` } };
+        const fileCheck = checkGlbFileSize(command.fileSizeBytes, scene.level);
+        if (!fileCheck.ok) return { ok: false, error: limitError(fileCheck.failure) };
+        const optimizedFileCheck = checkGlbFileSize(command.optimizedFileSizeBytes, scene.level);
+        if (!optimizedFileCheck.ok) return { ok: false, error: { ...limitError(optimizedFileCheck.failure), message: `Optimized GLB still exceeds the level file limit: ${command.optimizedFileSizeBytes.toLocaleString("en-US")} bytes; ${optimizedFileCheck.failure.allowed.toLocaleString("en-US")} allowed for level ${scene.level}.` } };
+        const objectCheck = checkObjectTriangleBudget(command.triangles, scene.level);
+        if (!objectCheck.ok) return { ok: false, error: limitError(objectCheck.failure) };
+        const sceneCheck = checkSceneTriangleBudget(currentTriangles(scene), command.triangles, scene.level);
+        if (!sceneCheck.ok) return { ok: false, error: limitError(sceneCheck.failure) };
+        const id = command.id ?? this.nextAvailableId(scene);
+        if (scene.objects.some((object) => object.id === id)) return { ok: false, error: { code: "DUPLICATE_ID", message: `Object id "${id}" already exists.` } };
+        const object: SceneObjectData = {
+          id,
+          primitive: "imported",
+          name: command.name.trim(),
+          transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+          material: { ...DEFAULT_MATERIAL },
+          assetId: command.assetId,
+          triangles: command.triangles,
+          meshCount: command.meshCount,
+          fileSizeBytes: command.fileSizeBytes,
+          optimizedFileSizeBytes: command.optimizedFileSizeBytes,
+          imageCount: command.imageCount,
+          missingMaterialCount: command.missingMaterialCount,
+        };
+        const index = scene.objects.length;
+        scene.objects.push(object);
+        changes.push({ kind: "insert", index, object });
         return { ok: true, objectId: id };
       }
       case "delete": {
@@ -344,12 +380,13 @@ export function get_environment(source: CommandEngine | SceneStateData, mode: Ex
   return {
     mode,
     level: scene.level,
-    limits: { ...summary.limits },
-    counters: {
-      objectCount: summary.objectCount,
-      sceneTriangles: summary.sceneTriangles,
-      imageCount: 0,
-      byPrimitive: { ...summary.byPrimitive },
+      limits: { ...summary.limits },
+      counters: {
+        objectCount: summary.objectCount,
+        sceneTriangles: summary.sceneTriangles,
+        imageCount: scene.objects.reduce((sum, object) => sum + (object.primitive === "imported" ? object.imageCount : 0), 0),
+        importedFileBytes: scene.objects.reduce((sum, object) => sum + (object.primitive === "imported" ? object.fileSizeBytes : 0), 0),
+        byPrimitive: { ...summary.byPrimitive },
     },
     availableCommands: [...COMMAND_NAMES],
   };

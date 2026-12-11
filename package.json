@@ -23,6 +23,7 @@
     "wrangler": "4.172.0"
   },
   "dependencies": {
+    "meshoptimizer": "1.1.1",
     "three": "0.187.0",
     "zod": "4.6.7"
   }

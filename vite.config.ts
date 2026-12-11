@@ -1,6 +1,24 @@
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
+
+function copyLocalDecoders(): void {
+  const decoderCopies = [
+    ["examples/jsm/libs/draco/draco_decoder.js", "public/decoders/draco/draco_decoder.js"],
+    ["examples/jsm/libs/draco/draco_wasm_wrapper.js", "public/decoders/draco/draco_wasm_wrapper.js"],
+    ["examples/jsm/libs/draco/draco_decoder.wasm", "public/decoders/draco/draco_decoder.wasm"],
+    ["examples/jsm/libs/basis/basis_transcoder.js", "public/decoders/basis/basis_transcoder.js"],
+    ["examples/jsm/libs/basis/basis_transcoder.wasm", "public/decoders/basis/basis_transcoder.wasm"],
+  ];
+  for (const [source, destination] of decoderCopies) {
+    const output = resolve(destination);
+    mkdirSync(resolve(output, ".."), { recursive: true });
+    copyFileSync(resolve("node_modules/three", source), output);
+  }
+}
+
+copyLocalDecoders();
 
 function getBuildInfo(): { commit: string; date: string } {
   try {
@@ -20,7 +38,10 @@ function pwaAppShellPlugin(): Plugin {
     name: "nexora-pwa-app-shell",
     apply: "build",
     generateBundle(_options, bundle) {
-      const bundledFiles = Object.keys(bundle).map((fileName) => `/${fileName}`);
+      const deferredLoaderAsset = /(?:^|\/)(?:DRACOLoader|KTX2Loader|GLTFLoader|draco_decoder|draco_wasm_wrapper|basis_transcoder|meshopt_decoder)(?:[-.][^/]*)?$/i;
+      const bundledFiles = Object.keys(bundle)
+        .filter((fileName) => !deferredLoaderAsset.test(fileName))
+        .map((fileName) => `/${fileName}`);
       const publicFiles = [
         "/manifest.webmanifest",
         "/favicon.svg",

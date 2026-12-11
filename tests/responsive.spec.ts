@@ -44,7 +44,7 @@ async function expectNoHorizontalPageOverflow(page: Page) {
 
 async function expectContainedLayout(page: Page) {
   const issues = await page.evaluate(() => {
-    const selector = ".topbar, .screen, .screen-design, .screen-command-docs, .command-doc-card, .command-environment, .page-heading-copy, .design-workspace, .design-viewport, .design-inspector, .project-form, .level-options, .level-option, .recommendation-card, .project-card, .project-card-title-row, .settings-panel, .scene-tree, .scene-tree-row, .object-properties, .property-fieldset, .property-vector-grid, .command-console-panel, .activity-list";
+    const selector = ".topbar, .screen, .screen-design, .screen-command-docs, .command-doc-card, .command-environment, .page-heading-copy, .design-workspace, .design-viewport, .design-inspector, .project-form, .level-options, .level-option, .recommendation-card, .project-card, .project-card-title-row, .settings-panel, .scene-tree, .scene-tree-row, .object-properties, .property-fieldset, .property-vector-grid, .command-console-panel, .activity-list, .glb-import-panel, .glb-drop-zone, .glb-analysis";
     return Array.from(document.querySelectorAll<HTMLElement>(selector))
       .filter((element) => {
         const style = getComputedStyle(element);
@@ -155,7 +155,7 @@ for (const viewport of viewports) {
 
           await page.goto("/#/docs");
           await expect(page.locator(".screen-command-docs")).toBeVisible();
-          await expect(page.locator(".command-doc-card")).toHaveCount(7);
+          await expect(page.locator(".command-doc-card")).toHaveCount(8);
           await expect(page.locator(".command-docs-title")).toHaveText(locale === "ar" ? "توثيق محرك الأوامر" : "Command engine documentation");
           await expectNoHorizontalPageOverflow(page);
           await expectContainedLayout(page);
@@ -194,6 +194,19 @@ for (const viewport of viewports) {
           await expectNoHorizontalPageOverflow(page);
           await expectContainedLayout(page);
           await page.locator('[data-action="close-command-console"]').click();
+
+          await page.locator('[data-action="import-glb"]').click();
+          await expect(page.locator(".glb-import-panel")).toBeVisible();
+          await expectNoHorizontalPageOverflow(page);
+          await expectContainedLayout(page);
+          const importPanel = await page.locator(".glb-import-panel").evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            return { left: rect.left, right: rect.right, width: rect.width, scrollWidth: element.scrollWidth, clientWidth: element.clientWidth };
+          });
+          expect(importPanel.left).toBeGreaterThanOrEqual(-1);
+          expect(importPanel.right).toBeLessThanOrEqual(viewport.width + 1);
+          expect(importPanel.scrollWidth).toBeLessThanOrEqual(importPanel.clientWidth + 1);
+          await page.locator('[data-action="close-glb-import"]').first().click();
 
           const sceneTab = page.locator('[data-action="select-inspector"][data-tab="scene"]');
           if (viewport.width < 1024) await sceneTab.click();

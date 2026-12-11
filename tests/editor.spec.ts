@@ -35,7 +35,7 @@ async function readStoredDesign(page: Page, projectId: string): Promise<{
   hiddenIds: string[];
 } | null> {
   return page.evaluate((id) => new Promise((resolve) => {
-    const opening = indexedDB.open("nexora-designs", 1);
+    const opening = indexedDB.open("nexora-designs");
     opening.onerror = () => resolve(null);
     opening.onsuccess = () => {
       const database = opening.result;
@@ -48,6 +48,63 @@ async function readStoredDesign(page: Page, projectId: string): Promise<{
       request.onerror = () => {
         resolve(null);
         database.close();
+      };
+    };
+  }), projectId);
+}
+
+function makeTriangleGlb(): Buffer {
+  const positions = Buffer.from(new Float32Array([2, 0, 0, 4, 0, 0, 2, 2, 0]).buffer);
+  const json = Buffer.from(JSON.stringify({
+    asset: { version: "2.0", generator: "Nexora Playwright GLB test" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [2, 0, 0], max: [4, 2, 0] }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: positions.byteLength }],
+    buffers: [{ byteLength: positions.byteLength }],
+  }));
+  const paddedJson = Buffer.concat([json, Buffer.alloc((4 - json.byteLength % 4) % 4, 0x20)]);
+  const paddedBin = Buffer.concat([positions, Buffer.alloc((4 - positions.byteLength % 4) % 4)]);
+  const total = 12 + 8 + paddedJson.byteLength + 8 + paddedBin.byteLength;
+  const header = Buffer.alloc(12);
+  header.writeUInt32LE(0x46546c67, 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(total, 8);
+  const jsonHeader = Buffer.alloc(8);
+  jsonHeader.writeUInt32LE(paddedJson.byteLength, 0);
+  jsonHeader.writeUInt32LE(0x4e4f534a, 4);
+  const binHeader = Buffer.alloc(8);
+  binHeader.writeUInt32LE(paddedBin.byteLength, 0);
+  binHeader.writeUInt32LE(0x004e4942, 4);
+  return Buffer.concat([header, jsonHeader, paddedJson, binHeader, paddedBin]);
+}
+
+async function readStoredGlbAssets(page: Page, projectId: string): Promise<Array<{ fileName: string; originalSize: number; optimizedSize: number }>> {
+  return page.evaluate((id) => new Promise((resolve) => {
+    const opening = indexedDB.open("nexora-designs");
+    opening.onerror = () => resolve([]);
+    opening.onsuccess = () => {
+      const database = opening.result;
+      if (!database.objectStoreNames.contains("assets")) {
+        database.close();
+        resolve([]);
+        return;
+      }
+      const request = database.transaction("assets", "readonly").objectStore("assets").index("projectId").getAll(id);
+      request.onsuccess = () => {
+        const assets = (request.result as Array<{ fileName: string; original: Blob; optimized: Blob }>).map((asset) => ({
+          fileName: asset.fileName,
+          originalSize: asset.original.size,
+          optimizedSize: asset.optimized.size,
+        }));
+        database.close();
+        resolve(assets);
+      };
+      request.onerror = () => {
+        database.close();
+        resolve([]);
       };
     };
   }), projectId);
@@ -177,6 +234,97 @@ test("over-limit console batch is rejected atomically with the level limit expla
     await expect(page.locator('[data-object-row^="sphere-"]')).toHaveCount(0);
     await expect(page.locator(".engine-scene-count")).toContainText("0");
     await expect(page.locator(".command-console-panel")).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+
+test("generated GLB is analyzed before confirmation, saved locally, and restored after reload", async ({ browser }) => {
+  const context = await browser.newContext(browserOptions);
+  await context.addInitScript(() => localStorage.setItem("nexora-locale", "en"));
+  const page = await context.newPage();
+  try {
+    const projectId = await createWeakProject(page, "GLB import persistence");
+    const original = makeTriangleGlb();
+    await page.locator('[data-action="import-glb"]').click();
+    await page.locator("#glb-file").setInputFiles({ name: "triangle.glb", mimeType: "model/gltf-binary", buffer: original });
+    await page.locator('[data-action="analyze-glb"]').click();
+    await expect(page.locator(".glb-analysis")).toBeVisible();
+    await expect(page.locator(".glb-ready-note")).toContainText("Preview is ready");
+    await expect(page.locator(".glb-analysis-grid")).toContainText("1");
+    await expect(page.locator('[data-action="confirm-glb-import"]')).toBeEnabled();
+    await page.locator('[data-action="confirm-glb-import"]').click();
+    await expect(page.locator(".glb-import-panel")).toHaveCount(0);
+    await expect(page.locator('.scene-tree-row .object-name-text')).toHaveText("triangle");
+    await expect.poll(async () => readStoredGlbAssets(page, projectId)).toEqual([
+      { fileName: "triangle.glb", originalSize: original.byteLength, optimizedSize: expect.any(Number) },
+    ]);
+
+    await page.reload();
+    await expect(page.locator(".screen-design")).toBeVisible();
+    await expect(page.locator('.inspector-content .scene-tree-row .object-name-text')).toHaveText("triangle");
+    const restoredAssets = await readStoredGlbAssets(page, projectId);
+    expect(restoredAssets).toHaveLength(1);
+    expect(restoredAssets[0]?.fileName).toBe("triangle.glb");
+    expect(restoredAssets[0]?.originalSize).toBe(original.byteLength);
+    expect(restoredAssets[0]?.optimizedSize).toBeGreaterThan(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test("remote GLB blocked by CORS shows a clear recovery message", async ({ browser }) => {
+  const context = await browser.newContext(browserOptions);
+  await context.addInitScript(() => localStorage.setItem("nexora-locale", "en"));
+  await context.addInitScript(() => {
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = String(input);
+      if (url.includes("blocked.example")) return Promise.reject(new TypeError("Failed to fetch"));
+      if (url.includes("oversized.example")) {
+        return Promise.resolve(new Response(new Uint8Array(8 * 1024 * 1024 + 1), {
+          status: 200,
+          headers: { "content-type": "model/gltf-binary" },
+        }));
+      }
+      return nativeFetch(input, init);
+    };
+  });
+  const page = await context.newPage();
+  try {
+    await createWeakProject(page, "CORS rejection");
+    await page.locator('[data-action="import-glb"]').click();
+    await page.locator("#glb-url").fill("https://blocked.example/model.glb");
+    await page.locator('[data-action="load-glb-url"]').click();
+    await expect(page.locator(".glb-import-error")).toContainText("CORS restrictions");
+    await expect(page.locator(".glb-import-error")).toContainText("choose a local file");
+
+    await page.locator("#glb-url").fill("https://oversized.example/model.glb");
+    await page.locator('[data-action="load-glb-url"]').click();
+    await expect(page.locator(".glb-import-error")).toContainText("more than 8,388,608 bytes received");
+    await expect(page.locator(".glb-import-error")).toContainText("8,388,608 bytes allowed for level weak");
+  } finally {
+    await context.close();
+  }
+});
+
+test("oversized local GLB is rejected with the active level's file-size limit", async ({ browser }) => {
+  const context = await browser.newContext(browserOptions);
+  await context.addInitScript(() => localStorage.setItem("nexora-locale", "en"));
+  const page = await context.newPage();
+  try {
+    await createWeakProject(page, "File size rejection");
+    await page.locator('[data-action="import-glb"]').click();
+    await page.locator("#glb-file").setInputFiles({
+      name: "oversized.glb",
+      mimeType: "model/gltf-binary",
+      buffer: Buffer.alloc(8 * 1024 * 1024 + 1),
+    });
+    await page.locator('[data-action="analyze-glb"]').click();
+    await expect(page.locator(".glb-import-error")).toContainText("GLB file size limit exceeded");
+    await expect(page.locator(".glb-import-error")).toContainText("8,388,608 bytes allowed for level weak");
+    await expect(page.locator(".glb-analysis")).toHaveCount(0);
   } finally {
     await context.close();
   }

@@ -18,9 +18,51 @@ export interface StoredDesign {
   savedAt: string;
 }
 
+export interface StoredTextureAnalysis {
+  name: string;
+  width: number;
+  height: number;
+  optimizedWidth: number;
+  optimizedHeight: number;
+  resized: boolean;
+}
+
+export interface StoredMeshAnalysis {
+  name: string;
+  originalTriangles: number;
+  triangles: number;
+}
+
+export interface StoredAssetAnalysis {
+  originalTriangles: number;
+  triangles: number;
+  originalMeshes: number;
+  meshes: number;
+  originalBytes: number;
+  optimizedBytes: number;
+  imageCount: number;
+  missingMaterialCount: number;
+  meshDetails: StoredMeshAnalysis[];
+  textures: StoredTextureAnalysis[];
+  optimizationNotes: string[];
+}
+
+export interface StoredGlbAsset {
+  projectId: string;
+  assetId: string;
+  fileName: string;
+  sourceKind: "local" | "url";
+  sourceLabel: string;
+  original: Blob;
+  optimized: Blob;
+  analysis: StoredAssetAnalysis;
+  savedAt: string;
+}
+
 const DATABASE_NAME = "nexora-designs";
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const PROJECT_STORE = "projects";
+const ASSET_STORE = "assets";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
@@ -34,6 +76,10 @@ function openDatabase(): Promise<IDBDatabase> {
       const database = request.result;
       if (!database.objectStoreNames.contains(PROJECT_STORE)) {
         database.createObjectStore(PROJECT_STORE, { keyPath: "id" });
+      }
+      if (!database.objectStoreNames.contains(ASSET_STORE)) {
+        const assets = database.createObjectStore(ASSET_STORE, { keyPath: ["projectId", "assetId"] });
+        assets.createIndex("projectId", "projectId", { unique: false });
       }
     };
     request.onsuccess = () => {
@@ -77,6 +123,50 @@ export async function writeStoredDesign(design: StoredDesign): Promise<void> {
   const transaction = database.transaction(PROJECT_STORE, "readwrite");
   const completion = transactionCompletion(transaction);
   transaction.objectStore(PROJECT_STORE).put(design);
+  await completion;
+}
+
+export async function readStoredAssets(projectId: string): Promise<StoredGlbAsset[]> {
+  const database = await openDatabase();
+  const transaction = database.transaction(ASSET_STORE, "readonly");
+  const completion = transactionCompletion(transaction);
+  const request = transaction.objectStore(ASSET_STORE).index("projectId").getAll(projectId) as IDBRequest<StoredGlbAsset[]>;
+  const result = await new Promise<StoredGlbAsset[]>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result ?? []);
+    request.onerror = () => reject(request.error ?? new Error("Could not read local GLB assets."));
+  });
+  await completion;
+  return result;
+}
+
+export async function writeStoredAsset(asset: StoredGlbAsset): Promise<void> {
+  const database = await openDatabase();
+  const transaction = database.transaction(ASSET_STORE, "readwrite");
+  const completion = transactionCompletion(transaction);
+  transaction.objectStore(ASSET_STORE).put(asset);
+  await completion;
+}
+
+export async function deleteStoredAsset(projectId: string, assetId: string): Promise<void> {
+  const database = await openDatabase();
+  const transaction = database.transaction(ASSET_STORE, "readwrite");
+  const completion = transactionCompletion(transaction);
+  transaction.objectStore(ASSET_STORE).delete([projectId, assetId]);
+  await completion;
+}
+
+export async function deleteStoredAssets(projectId: string): Promise<void> {
+  const database = await openDatabase();
+  const transaction = database.transaction(ASSET_STORE, "readwrite");
+  const completion = transactionCompletion(transaction);
+  const index = transaction.objectStore(ASSET_STORE).index("projectId");
+  const request = index.openKeyCursor(IDBKeyRange.only(projectId));
+  request.onsuccess = () => {
+    const cursor = request.result;
+    if (!cursor) return;
+    transaction.objectStore(ASSET_STORE).delete(cursor.primaryKey);
+    cursor.continue();
+  };
   await completion;
 }
 

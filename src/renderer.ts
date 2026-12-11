@@ -6,8 +6,10 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/addons/shaders/FXAAShader.js";
+import type { PrimitiveType } from "./engine/limits";
 import type { DesignViewportBridge } from "./design-bridge";
-import type { SceneObjectData, Transform } from "./engine/schemas";
+import type { Transform } from "./engine/schemas";
+import { parseGlbBlob } from "./glb-import";
 import { emptyMetrics, getViewportMetrics, updateViewportMetrics, type ViewportMetrics } from "./renderer-metrics";
 
 let activeViewport: DesignViewport | null = null;
@@ -33,7 +35,7 @@ function cloneTransform(object: THREE.Object3D): Transform {
   };
 }
 
-function setMeshTransform(mesh: THREE.Mesh, transform: Transform): void {
+function setMeshTransform(mesh: THREE.Object3D, transform: Transform): void {
   mesh.position.set(...transform.position);
   mesh.rotation.set(
     THREE.MathUtils.degToRad(transform.rotation[0]),
@@ -43,7 +45,7 @@ function setMeshTransform(mesh: THREE.Mesh, transform: Transform): void {
   mesh.scale.set(...transform.scale);
 }
 
-function createGeometry(primitive: SceneObjectData["primitive"]): THREE.BufferGeometry {
+function createGeometry(primitive: PrimitiveType): THREE.BufferGeometry {
   switch (primitive) {
     case "cube": return new THREE.BoxGeometry(1, 1, 1);
     case "sphere": return new THREE.SphereGeometry(0.5, 32, 16);
@@ -67,7 +69,8 @@ class DesignViewport {
   private composer: EffectComposer | null = null;
   private fxaaPass: ShaderPass | null = null;
   private resizeObserver: ResizeObserver | null = null;
-  private readonly meshes = new Map<string, THREE.Mesh>();
+  private readonly meshes = new Map<string, THREE.Object3D>();
+  private readonly pendingAssetLoads = new Map<string, string>();
   private bridge: DesignViewportBridge | null = null;
   private renderScheduled = false;
   private lastRenderAt = 0;
@@ -113,8 +116,10 @@ class DesignViewport {
       -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(Array.from(this.meshes.values()).filter((mesh) => mesh.visible), false);
-    const id = hits[0]?.object.userData["objectId"];
+    const hits = this.raycaster.intersectObjects(Array.from(this.meshes.values()).filter((mesh) => mesh.visible), true);
+    let hitObject: THREE.Object3D | null = hits[0]?.object ?? null;
+    while (hitObject && typeof hitObject.userData["objectId"] !== "string") hitObject = hitObject.parent;
+    const id = hitObject?.userData["objectId"];
     this.bridge.onSelect(typeof id === "string" ? id : null);
   };
   private readonly handlePointerCancel = (): void => {
@@ -186,8 +191,9 @@ class DesignViewport {
       this.canvas.removeEventListener("webglcontextrestored", this.handleContextRestored);
       this.canvas.remove();
     }
-    for (const mesh of this.meshes.values()) this.disposeMesh(mesh);
+    for (const mesh of this.meshes.values()) this.disposeObject(mesh);
     this.meshes.clear();
+    this.pendingAssetLoads.clear();
     this.composer?.dispose();
     this.composer = null;
     this.fxaaPass = null;
@@ -209,6 +215,10 @@ class DesignViewport {
     if (this.fpsResetTimer !== null) window.clearTimeout(this.fpsResetTimer);
     this.fpsResetTimer = null;
     updateViewportMetrics({ ...emptyMetrics });
+  }
+
+  getRenderer(): THREE.WebGLRenderer | null {
+    return this.renderer;
   }
 
   async exportGlb(): Promise<void> {
@@ -330,11 +340,46 @@ class DesignViewport {
     for (const [id, mesh] of this.meshes) {
       if (incomingIds.has(id)) continue;
       scene.remove(mesh);
-      this.disposeMesh(mesh);
+      this.disposeObject(mesh);
       this.meshes.delete(id);
+      this.pendingAssetLoads.delete(id);
     }
     for (const object of bridge.objects) {
       let mesh = this.meshes.get(object.id);
+      if (object.primitive === "imported") {
+        const blob = bridge.assets.get(object.assetId);
+        if (!mesh && blob && this.pendingAssetLoads.get(object.id) !== object.assetId && this.renderer) {
+          const assetId = object.assetId;
+          this.pendingAssetLoads.set(object.id, assetId);
+          void parseGlbBlob(blob, this.renderer).then((model) => {
+            const current = this.bridge?.objects.find((candidate) => candidate.id === object.id);
+            if (!current || current.primitive !== "imported" || current.assetId !== assetId || !this.scene) {
+              this.disposeObject(model);
+              return;
+            }
+            model.name = current.name;
+            model.userData["objectId"] = current.id;
+            model.userData["assetId"] = assetId;
+            model.visible = !this.bridge?.hiddenIds.has(current.id);
+            setMeshTransform(model, current.transform);
+            this.meshes.set(current.id, model);
+            this.scene.add(model);
+            this.pendingAssetLoads.delete(current.id);
+            this.syncSelectionAndTool();
+            this.scheduleRender();
+          }).catch((error: unknown) => {
+            this.pendingAssetLoads.delete(object.id);
+            const message = error instanceof Error ? error.message : "Could not load imported GLB.";
+            this.showStatus(this.localized(`تعذر تحميل الأصل المحلي: ${message}`, `Could not load the local GLB asset: ${message}`));
+          });
+        }
+        if (mesh) {
+          mesh.name = object.name;
+          mesh.visible = !bridge.hiddenIds.has(object.id);
+          setMeshTransform(mesh, object.transform);
+        }
+        continue;
+      }
       if (!mesh) {
         mesh = new THREE.Mesh(createGeometry(object.primitive), new THREE.MeshStandardMaterial({
           color: object.material.color,
@@ -351,7 +396,7 @@ class DesignViewport {
       mesh.name = object.name;
       mesh.visible = !bridge.hiddenIds.has(object.id);
       setMeshTransform(mesh, object.transform);
-      const material = mesh.material;
+      const material = mesh instanceof THREE.Mesh ? mesh.material : null;
       if (material instanceof THREE.MeshStandardMaterial) {
         material.color.set(object.material.color);
         material.metalness = object.material.metalness;
@@ -376,10 +421,19 @@ class DesignViewport {
     }
   }
 
-  private disposeMesh(mesh: THREE.Mesh): void {
-    mesh.geometry.dispose();
-    if (Array.isArray(mesh.material)) mesh.material.forEach((material) => material.dispose());
-    else mesh.material.dispose();
+  private disposeObject(root: THREE.Object3D): void {
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials) {
+        for (const value of Object.values(material)) {
+          if ((value as THREE.Texture | undefined)?.isTexture) (value as THREE.Texture).dispose();
+        }
+        material.dispose();
+      }
+    });
   }
 
   private applyTheme(host: HTMLElement): void {
@@ -508,6 +562,10 @@ export function updateDesignViewport(bridge: DesignViewportBridge): void {
 export async function exportDesignGlb(): Promise<void> {
   if (!activeViewport) throw new Error("The 3D scene is not ready yet.");
   await activeViewport.exportGlb();
+}
+
+export function getDesignWebGLRenderer(): THREE.WebGLRenderer | null {
+  return activeViewport?.getRenderer() ?? null;
 }
 
 export function disposeDesignViewport(): void {

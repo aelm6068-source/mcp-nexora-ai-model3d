@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CommandEngine, get_environment, validateImageSize } from "./engine";
-import { checkObjectTriangleBudget, checkSceneTriangleBudget, PRIMITIVE_TRIANGLES } from "./limits";
+import { checkGlbFileSize, checkObjectTriangleBudget, checkSceneTriangleBudget, LEVEL_LIMITS, PRIMITIVE_TRIANGLES } from "./limits";
 import { getCommandDocumentation } from "./documentation";
 
 function fixedIds(): () => string {
@@ -137,7 +137,7 @@ describe("CommandEngine", () => {
 
   it("generates strict JSON Schema directly from the validated command schemas", () => {
     const docs = getCommandDocumentation();
-    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "batch"]);
+    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "import_glb", "batch"]);
     const addSchema = docs[0]?.schema;
     expect(addSchema?.type).toBe("object");
     expect(addSchema?.additionalProperties).toBe(false);
@@ -149,5 +149,53 @@ describe("CommandEngine", () => {
     const restored = CommandEngine.fromState(scene, { idFactory: fixedIds() });
     expect(restored.getSummary()).toMatchObject({ objectCount: 1, sceneTriangles: 12 });
     expect(() => CommandEngine.fromState({ level: "unknown", objects: [] })).toThrow("Invalid scene state");
+  });
+
+  it("imports GLB analysis metadata atomically and includes imported limits in get_environment", () => {
+    const engine = new CommandEngine("weak", { idFactory: fixedIds() });
+    const result = engine.execute({
+      command: "import_glb",
+      assetId: "asset-1",
+      name: "Imported triangle",
+      source: { kind: "local", fileName: "triangle.glb" },
+      triangles: 1,
+      meshCount: 1,
+      fileSizeBytes: 128,
+      optimizedFileSizeBytes: 128,
+      imageCount: 1,
+      missingMaterialCount: 0,
+      optimize: "auto",
+      maxDimensionMeters: 2,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.summary).toMatchObject({ objectCount: 1, sceneTriangles: 1, byPrimitive: { imported: 1 } });
+    expect(result.scene.objects[0]).toMatchObject({ primitive: "imported", assetId: "asset-1", triangles: 1, meshCount: 1 });
+    expect(get_environment(engine).counters).toMatchObject({ imageCount: 1, importedFileBytes: 128, byPrimitive: { imported: 1 } });
+  });
+
+  it("rejects GLB imports exceeding original or optimized file-size limits with exact values", () => {
+    expect(LEVEL_LIMITS.weak.glbFileBytes).toBe(8 * 1024 * 1024);
+    expect(checkGlbFileSize(LEVEL_LIMITS.weak.glbFileBytes + 1, "weak")).toMatchObject({
+      ok: false,
+      failure: { code: "GLB_FILE_SIZE_LIMIT", allowed: 8 * 1024 * 1024, attempted: 8 * 1024 * 1024 + 1 },
+    });
+    const engine = new CommandEngine("weak");
+    const rejected = engine.execute({
+      command: "import_glb",
+      assetId: "too-large",
+      name: "Too large",
+      source: { kind: "local", fileName: "large.glb" },
+      triangles: 1,
+      meshCount: 1,
+      fileSizeBytes: 100,
+      optimizedFileSizeBytes: LEVEL_LIMITS.weak.glbFileBytes + 1,
+      imageCount: 0,
+      missingMaterialCount: 0,
+      optimize: "auto",
+      maxDimensionMeters: 2,
+    });
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.error.message).toContain("8,388,609 bytes; 8,388,608 allowed");
+    expect(engine.getScene().objects).toHaveLength(0);
   });
 });
