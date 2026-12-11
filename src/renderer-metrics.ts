@@ -35,6 +35,12 @@ export function updateViewportMetrics(next: ViewportMetrics): void {
     "render-ms": metrics.renderMs.toFixed(1),
     resolution: metrics.width > 0 && metrics.height > 0 ? `${metrics.width} × ${metrics.height}` : "—",
   };
+  const counter = document.querySelector<HTMLElement>(".triangle-counter[data-triangle-limit]");
+  if (counter) {
+    const limit = Number(counter.dataset.triangleLimit);
+    const ratio = limit > 0 ? metrics.triangles / limit : 0;
+    counter.dataset.usageState = ratio >= 0.9 ? "high" : ratio >= 0.7 ? "medium" : "low";
+  }
   for (const [key, value] of Object.entries(values)) {
     document.querySelectorAll<HTMLElement>(`[data-render-stat="${key}"]`).forEach((element) => {
       element.textContent = value;

@@ -19,8 +19,13 @@ async function createWeakProject(page: Page, name: string): Promise<string> {
   return page.evaluate(() => decodeURIComponent(location.hash.split("/").at(-1) ?? ""));
 }
 
+async function openSecondaryAction(page: Page, action: string): Promise<void> {
+  await page.locator('[data-action="toggle-more-tools"]').click();
+  await page.locator(`[data-action="${action}"]`).click();
+}
+
 async function openCommandConsole(page: Page): Promise<void> {
-  await page.locator('[data-action="open-command-console"]').click();
+  await openSecondaryAction(page, "open-command-console");
   await expect(page.locator(".command-console-panel")).toBeVisible();
 }
 
@@ -249,7 +254,7 @@ test("editor selection, properties, rename, hide, delete/undo, IndexedDB restore
     await expect(page.locator('.inspector-content input[data-material-field="roughness"]')).toHaveValue("0.4");
 
     const downloadPromise = page.waitForEvent("download");
-    await page.locator('[data-action="export-glb"]').click();
+    await openSecondaryAction(page, "export-glb");
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe("nexora-scene.glb");
     const downloadedPath = await download.path();
@@ -288,7 +293,7 @@ test("over-limit console batch is rejected atomically with the level limit expla
     await expect(page.locator(".activity-section li").first()).toHaveClass(/is-error/);
     await expect(page.locator(".activity-section li").first()).toContainText("Command console");
     await expect(page.locator('[data-object-row^="sphere-"]')).toHaveCount(0);
-    await expect(page.locator(".engine-scene-count")).toContainText("0");
+    await expect(page.locator(".triangle-counter strong")).toHaveText("0");
     await expect(page.locator(".command-console-panel")).toBeVisible();
   } finally {
     await context.close();
@@ -303,7 +308,7 @@ test("generated GLB is analyzed before confirmation, saved locally, and restored
   try {
     const projectId = await createWeakProject(page, "GLB import persistence");
     const original = makeTriangleGlb();
-    await page.locator('[data-action="import-glb"]').click();
+    await openSecondaryAction(page, "import-glb");
     await page.locator("#glb-file").setInputFiles({ name: "triangle.glb", mimeType: "model/gltf-binary", buffer: original });
     await page.locator('[data-action="analyze-glb"]').click();
     await expect(page.locator(".glb-analysis")).toBeVisible();
@@ -350,7 +355,7 @@ test("remote GLB blocked by CORS shows a clear recovery message", async ({ brows
   const page = await context.newPage();
   try {
     await createWeakProject(page, "CORS rejection");
-    await page.locator('[data-action="import-glb"]').click();
+    await openSecondaryAction(page, "import-glb");
     await page.locator("#glb-url").fill("https://blocked.example/model.glb");
     await page.locator('[data-action="load-glb-url"]').click();
     await expect(page.locator(".glb-import-error")).toContainText("CORS restrictions");
@@ -371,7 +376,7 @@ test("oversized local GLB is rejected with the active level's file-size limit", 
   const page = await context.newPage();
   try {
     await createWeakProject(page, "File size rejection");
-    await page.locator('[data-action="import-glb"]').click();
+    await openSecondaryAction(page, "import-glb");
     await page.locator("#glb-file").setInputFiles({
       name: "oversized.glb",
       mimeType: "model/gltf-binary",
@@ -398,6 +403,7 @@ test("capture_views exports PNG and JPEG offscreen without moving the user camer
     await page.locator('[data-action="close-command-console"]').click();
 
     const referencePng = makePixelPng();
+    await openSecondaryAction(page, "open-reference-panel");
     await page.locator("#reference-file").setInputFiles({ name: "test-reference.png", mimeType: "image/png", buffer: referencePng });
     await expect(page.locator(".reference-overlay img")).toBeVisible();
     await expect.poll(async () => readStoredReference(page, projectId)).toEqual({ fileName: "test-reference.png", width: 1, height: 1, type: "image/png" });
@@ -476,6 +482,7 @@ test("capture_views exports PNG and JPEG offscreen without moving the user camer
     await page.locator('[data-action="remove-reference"]').click();
     await expect(page.locator(".reference-overlay")).toHaveCount(0);
     await expect.poll(async () => readStoredReference(page, projectId)).toBeNull();
+    await openSecondaryAction(page, "open-reference-panel");
     await page.locator("#reference-file").setInputFiles({ name: "keep-until-project-delete.png", mimeType: "image/png", buffer: makePixelPng() });
     await expect(page.locator(".reference-overlay img")).toBeVisible();
     await expect.poll(async () => readStoredReference(page, projectId)).toMatchObject({ fileName: "keep-until-project-delete.png", width: 1, height: 1 });

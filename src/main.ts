@@ -11,6 +11,7 @@ import type { CapturedViewsResult } from "./renderer";
 
 type ThemeId = "coral" | "paper" | "sun" | "night";
 type Locale = "ar" | "en";
+type InspectorDrawerState = "collapsed" | "half" | "full";
 type Route =
   | { kind: "projects" }
   | { kind: "new" }
@@ -100,6 +101,16 @@ const copy = {
     updatedAtUnknown: "وقت التعديل غير معروف",
     settings: "الإعدادات",
     closeSettings: "إغلاق الإعدادات",
+    fullscreen: "ملء الشاشة",
+    exitFullscreen: "إنهاء ملء الشاشة",
+    fullscreenBrowserNote: "يستخدم الزر واجهة ملء الشاشة في المتصفح عند توفرها.",
+    fullscreenUnsupported: "واجهة ملء الشاشة غير متاحة في هذا المتصفح.",
+    fullscreenFailed: "تعذر تغيير وضع ملء الشاشة.",
+    reinstallFullscreenNotice: "لتطبيق تغيير ملء الشاشة على التطبيق المثبّت، احذفه ثم ثبّته من جديد.",
+    moreTools: "المزيد",
+    openMoreTools: "فتح قائمة الإجراءات الإضافية",
+    cycleInspectorState: "تغيير حالة لوحة المشهد والخصائص",
+    openReferencePanel: "فتح قسم الصورة المرجعية",
     theme: "الثيم",
     language: "اللغة",
     arabic: "العربية",
@@ -313,6 +324,16 @@ const copy = {
     updatedAtUnknown: "Edit time unavailable",
     settings: "Settings",
     closeSettings: "Close settings",
+    fullscreen: "Fullscreen",
+    exitFullscreen: "Exit fullscreen",
+    fullscreenBrowserNote: "This button uses the browser Fullscreen API when available.",
+    fullscreenUnsupported: "Fullscreen is not available in this browser.",
+    fullscreenFailed: "Could not change fullscreen mode.",
+    reinstallFullscreenNotice: "To apply fullscreen changes to the installed app, remove it and install it again.",
+    moreTools: "More",
+    openMoreTools: "Open additional actions",
+    cycleInspectorState: "Change scene and properties panel state",
+    openReferencePanel: "Open reference image section",
     theme: "Theme",
     language: "Language",
     arabic: "العربية",
@@ -658,6 +679,10 @@ try {
 }
 let projects = readProjects();
 let settingsOpen = false;
+let moreToolsOpen = false;
+let referencePanelOpen = false;
+let inspectorDrawerState: InspectorDrawerState = "half";
+let fullscreenError = "";
 let versionTapCount = 0;
 let debugPanelOpen = new URLSearchParams(window.location.search).get("debug") === "1";
 let debugCopyStatus: "copied" | "failed" | null = null;
@@ -715,7 +740,8 @@ let reloadAfterWorkerActivation = false;
 let hadServiceWorkerController = false;
 
 function isAppInstalled(): boolean {
-  return window.matchMedia("(display-mode: standalone)").matches
+  return window.matchMedia("(display-mode: fullscreen)").matches
+    || window.matchMedia("(display-mode: standalone)").matches
     || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
@@ -725,6 +751,42 @@ function installInstructions(): string {
     || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   return isIos ? t("installIosInstructions") : t("installFallbackInstructions");
 }
+
+function canUseFullscreen(): boolean {
+  return document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === "function";
+}
+
+async function toggleFullscreen(): Promise<void> {
+  fullscreenError = "";
+  if (!canUseFullscreen()) {
+    fullscreenError = t("fullscreenUnsupported");
+    if (settingsOpen) render();
+    return;
+  }
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    fullscreenError = t("fullscreenFailed");
+    if (settingsOpen) {
+      render();
+      focusAfterRender('[data-action="toggle-fullscreen"]');
+    }
+  }
+}
+
+function renderFullscreenSection(): string {
+  const available = canUseFullscreen();
+  const active = Boolean(document.fullscreenElement);
+  return `<section class="settings-section fullscreen-section" aria-labelledby="fullscreen-heading"><h3 id="fullscreen-heading">${t("fullscreen")}</h3><button class="button-secondary fullscreen-button" type="button" data-action="toggle-fullscreen" aria-pressed="${active}" ${available ? "" : "disabled"}>${active ? t("exitFullscreen") : t("fullscreen")}</button><p class="install-instructions">${available ? t("fullscreenBrowserNote") : t("fullscreenUnsupported")}</p><p class="install-instructions">${t("reinstallFullscreenNotice")}</p><p class="fullscreen-status" role="status" aria-live="polite">${escapeHtml(fullscreenError)}</p></section>`;
+}
+
+document.addEventListener("fullscreenchange", () => {
+  if (settingsOpen) {
+    render();
+    focusAfterRender('[data-action="toggle-fullscreen"]');
+  }
+});
 
 function renderInstallSection(): string {
   let content: string;
@@ -951,6 +1013,9 @@ function ensureDesignSession(project: Project): void {
   storedGlbAssets = [];
   storedReferenceImage = null;
   referenceOpen = false;
+  referencePanelOpen = false;
+  moreToolsOpen = false;
+  inspectorDrawerState = "half";
   referenceOpacity = 0.5;
   referenceStatus = "";
   captureResult = null;
@@ -972,6 +1037,7 @@ function ensureDesignSession(project: Project): void {
     if (reference) {
       referenceObjectUrl = URL.createObjectURL(reference.blob);
       referenceOpen = true;
+      referencePanelOpen = true;
     }
     if (stored) {
       try {
@@ -1448,7 +1514,7 @@ function renderSceneTree(): string {
   const scene = activeEngine?.getScene();
   const summary = activeEngine?.getSummary();
   if (!scene || !summary || scene.objects.length === 0) {
-    return `<div class="inspector-empty"><div class="inspector-empty-mark" aria-hidden="true">${icons.polyhedron}</div><p>${t("emptyScene")}</p></div><p class="scene-usage" data-scene-usage>${t("sceneUsage")}: 0 / ${numberFormat(summary?.limits.sceneTriangles ?? 0)}</p>`;
+    return `<div class="inspector-empty"><div class="inspector-empty-mark" aria-hidden="true">${icons.polyhedron}</div><p>${t("emptyScene")}</p></div>`;
   }
   const rows = scene.objects.map((object) => {
     const hidden = hiddenObjectIds.has(object.id);
@@ -1456,7 +1522,7 @@ function renderSceneTree(): string {
     const objectId = escapeHtml(object.id);
     return `<li class="scene-tree-row ${selected ? "is-selected" : ""} ${hidden ? "is-hidden" : ""}" role="treeitem" aria-selected="${selected}" data-object-row="${objectId}"><button class="object-select" type="button" data-action="select-object" data-object-id="${objectId}" aria-pressed="${selected}"><span class="object-kind" aria-hidden="true">◇</span><span class="object-name-text">${escapeHtml(object.name)}</span><small>${escapeHtml(object.primitive)}</small></button><button class="object-visibility" type="button" data-action="toggle-object-visibility" data-object-id="${objectId}" aria-label="${hidden ? t("showObject") : t("hideObject")}: ${escapeHtml(object.name)}" aria-pressed="${hidden}">${hidden ? "◉" : "◎"}</button><button class="object-delete" type="button" data-action="delete-object" data-object-id="${objectId}" aria-label="${t("deleteObject")}: ${escapeHtml(object.name)}">×</button><label class="visually-hidden" for="rename-${objectId}">${t("objectName")}</label><input id="rename-${objectId}" class="object-rename-input" type="text" maxlength="60" value="${escapeHtml(object.name)}" data-object-name-id="${objectId}" aria-label="${t("objectName")}: ${escapeHtml(object.name)}" /></li>`;
   }).join("");
-  return `<ul class="scene-tree" role="tree" aria-label="${t("sceneTab")}">${rows}</ul><p class="scene-usage" data-scene-usage>${t("sceneUsage")}: ${numberFormat(summary.sceneTriangles)} / ${numberFormat(summary.limits.sceneTriangles)}</p>`;
+  return `<ul class="scene-tree" role="tree" aria-label="${t("sceneTab")}">${rows}</ul>`;
 }
 
 function renderVectorFields(label: string, value: readonly number[], field: "position" | "rotation" | "scale", objectId: string): string {
@@ -1469,7 +1535,7 @@ function renderSelectedProperties(project: Project): string {
   if (!object) return `<div class="inspector-empty"><p>${t("noSelection")}</p></div>`;
   const objectId = escapeHtml(object.id);
   const material: Material = object.material;
-  return `<form class="object-properties" aria-label="${t("propertiesTab")}" onsubmit="return false"><h3>${escapeHtml(object.name)}</h3><fieldset class="property-fieldset"><legend>${t("transform")}</legend>${renderVectorFields(t("position"), object.transform.position, "position", objectId)}${renderVectorFields(t("rotation"), object.transform.rotation, "rotation", objectId)}${renderVectorFields(t("scale"), object.transform.scale, "scale", objectId)}</fieldset><fieldset class="property-fieldset"><legend>${t("material")}</legend><label class="property-color-field"><span>${t("color")}</span><input type="color" value="${escapeHtml(material.color)}" data-object-id="${objectId}" data-material-field="color" aria-label="${t("color")}" /></label><label class="property-number-field property-range-field"><span>${t("metalness")}</span><input type="number" inputmode="decimal" min="0" max="1" step="0.05" value="${material.metalness}" data-object-id="${objectId}" data-material-field="metalness" aria-label="${t("metalness")}" /></label><label class="property-number-field property-range-field"><span>${t("roughness")}</span><input type="number" inputmode="decimal" min="0" max="1" step="0.05" value="${material.roughness}" data-object-id="${objectId}" data-material-field="roughness" aria-label="${t("roughness")}" /></label></fieldset><section class="selected-object-limits"><p>${t("sceneUsage")}: ${numberFormat(activeEngine?.getSummary().sceneTriangles ?? 0)} / ${numberFormat(qualityLimits[project.level].sceneTriangles)}</p><p>${t("currentLevel")}: ${levelBadge(project.level)}</p></section></form>`;
+  return `<form class="object-properties" aria-label="${t("propertiesTab")}" onsubmit="return false"><h3>${escapeHtml(object.name)}</h3><fieldset class="property-fieldset"><legend>${t("transform")}</legend>${renderVectorFields(t("position"), object.transform.position, "position", objectId)}${renderVectorFields(t("rotation"), object.transform.rotation, "rotation", objectId)}${renderVectorFields(t("scale"), object.transform.scale, "scale", objectId)}</fieldset><fieldset class="property-fieldset"><legend>${t("material")}</legend><label class="property-color-field"><span>${t("color")}</span><input type="color" value="${escapeHtml(material.color)}" data-object-id="${objectId}" data-material-field="color" aria-label="${t("color")}" /></label><label class="property-number-field property-range-field"><span>${t("metalness")}</span><input type="number" inputmode="decimal" min="0" max="1" step="0.05" value="${material.metalness}" data-object-id="${objectId}" data-material-field="metalness" aria-label="${t("metalness")}" /></label><label class="property-number-field property-range-field"><span>${t("roughness")}</span><input type="number" inputmode="decimal" min="0" max="1" step="0.05" value="${material.roughness}" data-object-id="${objectId}" data-material-field="roughness" aria-label="${t("roughness")}" /></label></fieldset><section class="selected-object-limits"><p>${t("currentLevel")}: ${levelBadge(project.level)}</p></section></form>`;
 }
 
 function renderActivityLog(): string {
@@ -1478,6 +1544,7 @@ function renderActivityLog(): string {
 }
 
 function renderReferencePanel(): string {
+  if (!storedReferenceImage && !referencePanelOpen) return "";
   const hasReference = Boolean(storedReferenceImage && referenceObjectUrl);
   return `<section class="reference-panel" aria-labelledby="reference-heading"><div class="reference-panel-heading"><h2 id="reference-heading">${t("referenceControls")}</h2>${storedReferenceImage ? `<span class="reference-file-name">${escapeHtml(storedReferenceImage.fileName)} · ${numberFormat(storedReferenceImage.width)} × ${numberFormat(storedReferenceImage.height)} px</span>` : ""}</div><input class="visually-hidden" id="reference-file" type="file" accept="image/png,image/jpeg,image/webp" aria-label="${storedReferenceImage ? t("replaceReference") : t("addReference")}" /><div class="reference-actions"><button class="button-secondary" type="button" data-action="choose-reference">${storedReferenceImage ? t("replaceReference") : t("addReference")}</button>${hasReference ? `<button class="button-secondary" type="button" data-action="toggle-reference">${referenceOpen ? t("hideReference") : t("showReference")}</button><button class="button-quiet" type="button" data-action="remove-reference">${t("removeReference")}</button>` : ""}</div>${hasReference ? `<label class="reference-opacity-field" for="reference-opacity"><span>${t("referenceOpacity")}</span><input id="reference-opacity" type="range" min="0" max="1" step="0.05" value="${referenceOpacity}" aria-label="${t("referenceOpacity")}" /></label>` : ""}<p class="reference-status" role="status" aria-live="polite">${escapeHtml(referenceStatus)}</p></section>`;
 }
@@ -1739,7 +1806,8 @@ function renderGlbImportDialog(project: Project): string {
 function renderDesignScreen(project: Project): string {
   const limits = qualityLimits[project.level];
   const viewportMetrics = getViewportMetrics();
-  const summary = activeEngine?.getSummary();
+  const triangleUsage = limits.sceneTriangles > 0 ? viewportMetrics.triangles / limits.sceneTriangles : 0;
+  const triangleUsageState = triangleUsage >= 0.9 ? "high" : triangleUsage >= 0.7 ? "medium" : "low";
   const sceneContent = renderSceneTree();
   const propertiesContent = `<div class="inspector-properties">${renderSelectedProperties(project)}<p class="eyebrow">${t("levelDetails")}</p>${levelBadge(project.level)}${levelInfo(project.level)}</div>`;
   const inspectorContent = activeInspectorTab === "scene"
@@ -1748,9 +1816,9 @@ function renderDesignScreen(project: Project): string {
   return `
     <main class="screen screen-design">
       <section class="design-heading" aria-label="${t("design")}">
-        <div class="design-title-row">${levelBadge(project.level)}<span class="triangle-counter" aria-label="${t("triangleCounter")}"><strong data-render-stat="triangles">${numberFormat(viewportMetrics.triangles)}</strong><span>/ ${numberFormat(limits.sceneTriangles)}</span></span><span class="engine-scene-count" data-engine-scene-count>${numberFormat(summary?.sceneTriangles ?? 0)} ${t("sceneUsage")}</span></div>
+        <div class="design-title-row">${levelBadge(project.level)}<span class="triangle-counter" data-triangle-limit="${limits.sceneTriangles}" data-usage-state="${triangleUsageState}" aria-label="${t("triangleCounter")}"><strong data-render-stat="triangles">${numberFormat(viewportMetrics.triangles)}</strong><span>/ ${numberFormat(limits.sceneTriangles)}</span></span></div>
       </section>
-      <div class="design-workspace">
+      <div class="design-workspace" data-inspector-state="${inspectorDrawerState}">
         <section class="design-viewport" aria-label="${t("viewportLabel")}">
           <div class="viewport-center">
             <div class="viewport-host" aria-label="${t("viewportLabel")}"></div>
@@ -1761,19 +1829,25 @@ function renderDesignScreen(project: Project): string {
               <button class="tool-button ${activeTool === "move" ? "is-active" : ""}" type="button" data-action="set-tool" data-tool="move" aria-label="${t("moveTool")}" title="${t("moveTool")}" aria-pressed="${activeTool === "move"}">${icons.toolMove}</button>
               <button class="tool-button ${activeTool === "rotate" ? "is-active" : ""}" type="button" data-action="set-tool" data-tool="rotate" aria-label="${t("rotateTool")}" title="${t("rotateTool")}" aria-pressed="${activeTool === "rotate"}">${icons.toolRotate}</button>
               <button class="tool-button ${activeTool === "scale" ? "is-active" : ""}" type="button" data-action="set-tool" data-tool="scale" aria-label="${t("scaleTool")}" title="${t("scaleTool")}" aria-pressed="${activeTool === "scale"}">${icons.toolScale}</button>
-              <button class="toolbar-text-button" type="button" data-action="open-command-console" aria-label="${t("openCommandConsole")}"><span>JSON</span></button>
-              <button class="toolbar-text-button" type="button" data-action="import-glb" aria-label="${t("importGlb")}"><span>${t("importGlb")}</span></button>
-              <button class="toolbar-text-button" type="button" data-action="export-glb" aria-label="${t("exportGlb")}"><span>GLB</span></button>
+              <button class="tool-button toolbar-more-button" type="button" data-action="toggle-more-tools" aria-label="${t("openMoreTools")}" aria-expanded="${moreToolsOpen}" aria-controls="design-actions-menu">⋯</button>
+            </div>
+            <div class="design-actions-menu" id="design-actions-menu" role="group" aria-label="${t("moreTools")}" ${moreToolsOpen ? "" : "hidden"}>
+              <button class="toolbar-action-button" type="button" data-action="export-glb">${t("exportGlb")}</button>
+              <button class="toolbar-action-button" type="button" data-action="import-glb">${t("importGlb")}</button>
+              <button class="toolbar-action-button" type="button" data-action="open-command-console">${t("openCommandConsole")}</button>
+              <button class="toolbar-action-button" type="button" data-action="open-reference-panel">${t("referenceAction")}</button>
             </div>
           </div>
-          <div class="viewport-footer"><span>${t("sceneUsage")}: <strong data-scene-footer-count>${numberFormat(summary?.sceneTriangles ?? 0)}</strong> / ${numberFormat(limits.sceneTriangles)}</span><span class="editor-save-state" role="status">${designLoadInProgress === project.id ? (activeLocale === "ar" ? "جارٍ استعادة المشروع…" : "Restoring project…") : persistenceWarning ? t("localSaveFailed") : t("savedOnDevice")}</span></div>
           ${renderReferencePanel()}
         </section>
-        <aside class="design-inspector" aria-label="${t("design")}">
+        <aside class="design-inspector" data-inspector-state="${inspectorDrawerState}" aria-label="${t("design")}">
           <div class="inspector-grabber" aria-hidden="true"><span></span></div>
-          <div class="inspector-tabs" role="tablist" aria-label="${t("design")}">
-            <button id="inspector-tab-scene" class="inspector-tab ${activeInspectorTab === "scene" ? "is-active" : ""}" type="button" role="tab" aria-selected="${activeInspectorTab === "scene"}" aria-controls="inspector-content" data-action="select-inspector" data-tab="scene">${t("sceneTab")}</button>
-            <button id="inspector-tab-properties" class="inspector-tab ${activeInspectorTab === "properties" ? "is-active" : ""}" type="button" role="tab" aria-selected="${activeInspectorTab === "properties"}" aria-controls="inspector-content" data-action="select-inspector" data-tab="properties">${t("propertiesTab")}</button>
+          <div class="inspector-controls">
+            <div class="inspector-tabs" role="tablist" aria-label="${t("design")}">
+              <button id="inspector-tab-scene" class="inspector-tab ${activeInspectorTab === "scene" ? "is-active" : ""}" type="button" role="tab" aria-selected="${activeInspectorTab === "scene"}" aria-controls="inspector-content" data-action="select-inspector" data-tab="scene">${t("sceneTab")}</button>
+              <button id="inspector-tab-properties" class="inspector-tab ${activeInspectorTab === "properties" ? "is-active" : ""}" type="button" role="tab" aria-selected="${activeInspectorTab === "properties"}" aria-controls="inspector-content" data-action="select-inspector" data-tab="properties">${t("propertiesTab")}</button>
+            </div>
+            <button class="inspector-state-toggle" type="button" data-action="cycle-inspector-state" aria-label="${t("cycleInspectorState")}" title="${t("cycleInspectorState")}">↕</button>
           </div>
           <div class="inspector-content" id="inspector-content" role="tabpanel" tabindex="0" aria-labelledby="inspector-tab-${activeInspectorTab}">${inspectorContent}</div>
           <div class="inspector-side-panels">
@@ -1812,7 +1886,8 @@ function renderSettingsPanel(route: Route): string {
           <section class="settings-section" aria-labelledby="theme-heading"><h3 id="theme-heading">${t("theme")}</h3><div class="theme-options" role="group" aria-label="${t("theme")}">${themeIds.map((theme) => `<button class="theme-option ${activeTheme === theme ? "is-active" : ""}" type="button" data-action="set-theme" data-theme="${theme}" aria-pressed="${activeTheme === theme}"><span class="theme-swatch swatch-${theme}" aria-hidden="true"></span><span>${themeNames[activeLocale][theme]}</span>${activeTheme === theme ? `<span class="theme-check">${icons.check}</span>` : ""}</button>`).join("")}</div></section>
           <section class="settings-section" aria-labelledby="language-heading"><h3 id="language-heading">${t("language")}</h3><div class="segmented-options" role="group" aria-label="${t("language")}"><button type="button" data-action="set-locale" data-locale="ar" aria-pressed="${activeLocale === "ar"}">${t("arabic")}</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="${activeLocale === "en"}">${t("english")}</button></div></section>
           ${renderInstallSection()}
-          <section class="settings-section performance-section" aria-labelledby="performance-heading"><h3 id="performance-heading">${t("performance")}</h3><dl class="performance-list"><div><dt>${t("fps")}</dt><dd data-render-stat="fps">${numberFormat(viewportMetrics.fps)}</dd></div><div><dt>${t("triangleCounter")}</dt><dd data-render-stat="triangles">${numberFormat(viewportMetrics.triangles)}</dd></div><div><dt>${t("drawCalls")}</dt><dd data-render-stat="draw-calls">${numberFormat(viewportMetrics.drawCalls)}</dd></div><div><dt>${t("renderTime")}</dt><dd><span data-render-stat="render-ms">${viewportMetrics.renderMs.toFixed(1)}</span> ms</dd></div><div><dt>${t("resolution")}</dt><dd data-render-stat="resolution">${viewportMetrics.width > 0 ? `${numberFormat(viewportMetrics.width)} × ${numberFormat(viewportMetrics.height)}` : "—"}</dd></div></dl></section>
+          ${renderFullscreenSection()}
+          <section class="settings-section performance-section" aria-labelledby="performance-heading"><h3 id="performance-heading">${t("performance")}</h3><dl class="performance-list"><div><dt>${t("fps")}</dt><dd data-render-stat="fps">${numberFormat(viewportMetrics.fps)}</dd></div><div><dt>${t("drawCalls")}</dt><dd data-render-stat="draw-calls">${numberFormat(viewportMetrics.drawCalls)}</dd></div><div><dt>${t("renderTime")}</dt><dd><span data-render-stat="render-ms">${viewportMetrics.renderMs.toFixed(1)}</span> ms</dd></div><div><dt>${t("resolution")}</dt><dd data-render-stat="resolution">${viewportMetrics.width > 0 ? `${numberFormat(viewportMetrics.width)} × ${numberFormat(viewportMetrics.height)}` : "—"}</dd></div></dl></section>
           <section class="settings-section" aria-labelledby="level-heading"><h3 id="level-heading">${t("levelDetails")}</h3>${selectedLevel ? `<div class="readonly-level-heading">${levelBadge(selectedLevel)}</div>${levelInfo(selectedLevel)}` : `<p class="settings-note">${t("chooseLevelFirst")}</p>`}</section>
           <section class="settings-section license-section" aria-labelledby="license-heading"><h3 id="license-heading">${t("licenseLinks")}</h3><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/LICENSE" target="_blank" rel="noreferrer">${t("license")}</a><a href="https://github.com/aelm6068-source/mcp-nexora-ai-model3d/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">${t("contributing")}</a></section>
           <footer class="settings-version"><button type="button" data-action="version-tap" aria-label="${t("debugVersion")}">${t("debugVersion")}</button><span class="build-id">${t("buildLabel")} ${escapeHtml(__BUILD_COMMIT__)} · ${escapeHtml(__BUILD_DATE__)}</span></footer>
@@ -1972,6 +2047,10 @@ function focusAfterRender(selector: string): void {
 app.addEventListener("click", (event: MouseEvent) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
+  if (moreToolsOpen && !target.closest(".design-actions-menu") && !target.closest('[data-action="toggle-more-tools"]')) {
+    moreToolsOpen = false;
+    render();
+  }
   const backdrop = target.closest<HTMLDivElement>("#settings-backdrop");
   if (backdrop && target === backdrop) {
     setSettingsOpen(false);
@@ -1988,14 +2067,14 @@ app.addEventListener("click", (event: MouseEvent) => {
     glbImportError = "";
     void discardPreparedGlb();
     render();
-    focusAfterRender('[data-action="import-glb"]');
+    focusAfterRender('[data-action="toggle-more-tools"]');
     return;
   }
   const commandBackdrop = target.closest<HTMLElement>(".command-console-backdrop");
   if (commandBackdrop && target === commandBackdrop) {
     commandConsoleOpen = false;
     render();
-    focusAfterRender('[data-action="open-command-console"]');
+    focusAfterRender('[data-action="toggle-more-tools"]');
     return;
   }
 
@@ -2004,9 +2083,16 @@ app.addEventListener("click", (event: MouseEvent) => {
   const action = control.dataset.action;
 
   if (action === "open-settings") {
+    moreToolsOpen = false;
     setSettingsOpen(true);
     render();
     focusAfterRender('[data-action="close-settings"]');
+  } else if (action === "toggle-fullscreen") {
+    void toggleFullscreen();
+  } else if (action === "toggle-more-tools") {
+    moreToolsOpen = !moreToolsOpen;
+    render();
+    focusAfterRender(moreToolsOpen ? "#design-actions-menu .toolbar-action-button" : '[data-action="toggle-more-tools"]');
   } else if (action === "install-app") {
     void promptToInstall();
   } else if (action === "apply-update") {
@@ -2031,6 +2117,7 @@ app.addEventListener("click", (event: MouseEvent) => {
     render();
     focusAfterRender('[data-action="open-settings"]');
   } else if (action === "open-command-console") {
+    moreToolsOpen = false;
     commandConsoleOpen = true;
     commandConsoleFeedback = "";
     render();
@@ -2038,8 +2125,9 @@ app.addEventListener("click", (event: MouseEvent) => {
   } else if (action === "close-command-console") {
     commandConsoleOpen = false;
     render();
-    focusAfterRender('[data-action="open-command-console"]');
+    focusAfterRender('[data-action="toggle-more-tools"]');
   } else if (action === "import-glb") {
+    moreToolsOpen = false;
     glbImportDialogOpen = true;
     selectedGlbFile = null;
     glbUrlDraft = "";
@@ -2057,14 +2145,21 @@ app.addEventListener("click", (event: MouseEvent) => {
     glbImportError = "";
     void discardPreparedGlb();
     render();
-    focusAfterRender('[data-action="import-glb"]');
+    focusAfterRender('[data-action="toggle-more-tools"]');
   } else if (action === "analyze-glb" || action === "load-glb-url") {
     if (action === "load-glb-url") selectedGlbFile = null;
     void analyzeGlbSource();
   } else if (action === "confirm-glb-import") {
     void confirmGlbImport();
   } else if (action === "choose-reference") {
+    moreToolsOpen = false;
+    render();
     app.querySelector<HTMLInputElement>("#reference-file")?.click();
+  } else if (action === "open-reference-panel") {
+    moreToolsOpen = false;
+    referencePanelOpen = true;
+    render();
+    focusAfterRender('[data-action="choose-reference"]');
   } else if (action === "toggle-reference") {
     if (storedReferenceImage) {
       referenceOpen = !referenceOpen;
@@ -2111,7 +2206,13 @@ app.addEventListener("click", (event: MouseEvent) => {
   } else if (action === "redo-command") {
     runHistoryAction("redo");
   } else if (action === "export-glb") {
+    moreToolsOpen = false;
+    render();
     exportCurrentDesign();
+  } else if (action === "cycle-inspector-state") {
+    inspectorDrawerState = inspectorDrawerState === "half" ? "full" : inspectorDrawerState === "full" ? "collapsed" : "half";
+    render();
+    focusAfterRender('[data-action="cycle-inspector-state"]');
   } else if (action === "set-theme") {
     const theme = control.dataset.theme;
     if (themeIds.includes(theme as ThemeId)) {
@@ -2132,6 +2233,7 @@ app.addEventListener("click", (event: MouseEvent) => {
     const tab = control.dataset.tab;
     if (tab === "scene" || tab === "properties") {
       activeInspectorTab = tab;
+      if (inspectorDrawerState === "collapsed") inspectorDrawerState = "half";
       render();
       focusAfterRender(`[data-action="select-inspector"][data-tab="${tab}"]`);
     }
@@ -2420,6 +2522,13 @@ window.addEventListener("hashchange", () => {
 });
 
 document.addEventListener("keydown", (event: KeyboardEvent) => {
+  if (moreToolsOpen && event.key === "Escape") {
+    event.preventDefault();
+    moreToolsOpen = false;
+    render();
+    focusAfterRender('[data-action="toggle-more-tools"]');
+    return;
+  }
   if (glbImportDialogOpen && event.key === "Escape" && !glbImportPending) {
     event.preventDefault();
     glbImportDialogOpen = false;
@@ -2429,7 +2538,7 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
     glbImportError = "";
     void discardPreparedGlb();
     render();
-    focusAfterRender('[data-action="import-glb"]');
+    focusAfterRender('[data-action="toggle-more-tools"]');
     return;
   }
   if (glbImportDialogOpen && event.key === "Tab") {
@@ -2474,7 +2583,7 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
     event.preventDefault();
     commandConsoleOpen = false;
     render();
-    focusAfterRender('[data-action="open-command-console"]');
+    focusAfterRender('[data-action="toggle-more-tools"]');
     return;
   }
   if (commandConsoleOpen && event.key === "Tab") {

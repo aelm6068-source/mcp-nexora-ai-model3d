@@ -25,6 +25,7 @@ async function inspectManifest(context: BrowserContext): Promise<void> {
       start_url: string;
       scope: string;
       display: string;
+      display_override: string[];
       orientation: string;
       theme_color: string;
       background_color: string;
@@ -45,7 +46,8 @@ async function inspectManifest(context: BrowserContext): Promise<void> {
     short_name: "Nexora",
     start_url: "/",
     scope: "/",
-    display: "standalone",
+    display: "fullscreen",
+    display_override: ["fullscreen", "standalone", "minimal-ui"],
     orientation: "any",
     theme_color: "#f4f4f6",
     background_color: "#f4f4f6",
@@ -151,7 +153,9 @@ test("install controls explain iOS and unsupported-browser paths and can use the
     await expect(page.locator(".update-banner")).toBeVisible();
     await expect(page.locator(".update-banner")).toContainText("يتوفر تحديث");
     await page.getByRole("button", { name: "الإعدادات" }).click();
-    await expect(page.locator(".install-instructions")).toContainText("قائمة المتصفح");
+    await expect(page.locator(".install-section .install-instructions")).toContainText("قائمة المتصفح");
+    await expect(page.locator(".fullscreen-section")).toContainText("احذفه ثم ثبّته من جديد");
+    await expect(page.locator('[data-action="toggle-fullscreen"]')).toBeVisible();
 
     await page.evaluate(() => {
       const promptEvent = new Event("beforeinstallprompt", { cancelable: true }) as Event & {
@@ -168,7 +172,7 @@ test("install controls explain iOS and unsupported-browser paths and can use the
     const installButton = page.getByRole("button", { name: "تثبيت Nexora 3D" });
     await expect(installButton).toBeVisible();
     await installButton.click();
-    await expect(page.locator(".install-instructions")).toContainText("قائمة المتصفح");
+    await expect(page.locator(".install-section .install-instructions")).toContainText("قائمة المتصفح");
     await expect(installButton).toHaveCount(0);
     expect(await page.evaluate(() => (window as Window & { __nexoraPromptCalls?: number }).__nexoraPromptCalls)).toBe(1);
 
@@ -190,9 +194,49 @@ test("install controls explain iOS and unsupported-browser paths and can use the
     const page = await iosContext.newPage();
     await page.goto("/");
     await page.getByRole("button", { name: "الإعدادات" }).click();
-    await expect(page.locator(".install-instructions")).toContainText("Safari");
-    await expect(page.locator(".install-instructions")).toContainText("إضافة إلى الشاشة الرئيسية");
+    await expect(page.locator(".install-section .install-instructions")).toContainText("Safari");
+    await expect(page.locator(".install-section .install-instructions")).toContainText("إضافة إلى الشاشة الرئيسية");
   } finally {
     await iosContext.close();
+  }
+});
+
+
+test("fullscreen settings control enters and exits fullscreen when supported", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  try {
+    const page = await context.newPage();
+    await page.goto("/");
+    await page.getByRole("button", { name: "الإعدادات" }).click();
+    const fullscreenButton = page.locator('[data-action="toggle-fullscreen"]');
+    const supported = await page.evaluate(() => document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === "function");
+    expect(supported).toBe(true);
+    await expect(fullscreenButton).toBeEnabled();
+    await fullscreenButton.click();
+    await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
+    await expect(fullscreenButton).toHaveAttribute("aria-pressed", "true");
+    await expect(fullscreenButton).toHaveText("إنهاء ملء الشاشة");
+    await fullscreenButton.click();
+    await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
+    await expect(fullscreenButton).toHaveAttribute("aria-pressed", "false");
+    await expect(fullscreenButton).toHaveText("ملء الشاشة");
+  } finally {
+    await context.close();
+  }
+});
+
+test("fullscreen setting explains unsupported browser behavior", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await context.addInitScript(() => {
+    Object.defineProperty(document, "fullscreenEnabled", { configurable: true, value: false });
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto("/");
+    await page.getByRole("button", { name: "الإعدادات" }).click();
+    await expect(page.locator('[data-action="toggle-fullscreen"]')).toBeDisabled();
+    await expect(page.locator(".fullscreen-section")).toContainText("واجهة ملء الشاشة غير متاحة في هذا المتصفح.");
+  } finally {
+    await context.close();
   }
 });

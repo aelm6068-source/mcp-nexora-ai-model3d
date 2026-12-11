@@ -3,7 +3,9 @@ import { test, expect, type Browser, type Page } from "@playwright/test";
 const viewports = [
   { width: 360, height: 800, name: "360x800" },
   { width: 412, height: 915, name: "412x915" },
+  { width: 360, height: 640, name: "360x640" },
   { width: 800, height: 360, name: "800x360" },
+  { width: 640, height: 360, name: "640x360" },
   { width: 1280, height: 720, name: "1280x720" },
   { width: 1920, height: 1080, name: "1920x1080" },
 ] as const;
@@ -27,6 +29,51 @@ async function createMobilePage(browser: Browser, viewport: Viewport, locale: Lo
   }, { selectedLocale: locale, selectedTheme: theme });
   const page = await context.newPage();
   return { context, page };
+}
+
+async function openSecondaryAction(page: Page, action: string) {
+  await page.locator('[data-action="toggle-more-tools"]').click();
+  const menu = page.locator("#design-actions-menu");
+  await expect(menu).toBeVisible();
+  const geometry = await page.evaluate(() => {
+    const menuElement = document.querySelector<HTMLElement>("#design-actions-menu")!;
+    const viewportElement = document.querySelector<HTMLElement>(".design-viewport")!;
+    const menuRect = menuElement.getBoundingClientRect();
+    const viewportRect = viewportElement.getBoundingClientRect();
+    return { menu: { left: menuRect.left, right: menuRect.right, top: menuRect.top, bottom: menuRect.bottom }, viewport: { left: viewportRect.left, right: viewportRect.right, top: viewportRect.top, bottom: viewportRect.bottom } };
+  });
+  expect(geometry.menu.left).toBeGreaterThanOrEqual(geometry.viewport.left - 1);
+  expect(geometry.menu.right).toBeLessThanOrEqual(geometry.viewport.right + 1);
+  expect(geometry.menu.top).toBeGreaterThanOrEqual(geometry.viewport.top - 1);
+  expect(geometry.menu.bottom).toBeLessThanOrEqual(geometry.viewport.bottom + 1);
+  const actionButton = page.locator(`[data-action="${action}"]`);
+  const receivesPointer = await actionButton.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const topmost = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return topmost !== null && (topmost === element || element.contains(topmost));
+  });
+  expect(receivesPointer, `${action} is obscured by another layer`).toBe(true);
+  await actionButton.click();
+}
+
+async function expectDesignAreaAndCounter(page: Page, viewport: Viewport) {
+  const geometry = await page.evaluate(() => {
+    const area = document.querySelector<HTMLElement>(".design-viewport")!.getBoundingClientRect();
+    const toolbar = document.querySelector<HTMLElement>(".design-toolbar")!;
+    const topbar = document.querySelector<HTMLElement>(".topbar")!;
+    return { width: area.width, height: area.height, viewportWidth: innerWidth, viewportHeight: innerHeight, toolbarDirection: getComputedStyle(toolbar).flexDirection, topbarHeight: topbar.getBoundingClientRect().height, toolCount: toolbar.querySelectorAll(".tool-button").length };
+  });
+  if (viewport.height > viewport.width) expect(geometry.height / geometry.viewportHeight).toBeGreaterThanOrEqual(0.5);
+  else expect(geometry.width / geometry.viewportWidth).toBeGreaterThanOrEqual(0.55);
+  expect(geometry.toolCount).toBe(5);
+  if (viewport.width < 1024 && viewport.height < 480) {
+    expect(geometry.topbarHeight).toBe(40);
+    expect(geometry.toolbarDirection).toBe("column");
+  } else if (viewport.height > viewport.width) {
+    expect(geometry.toolbarDirection).toBe("row");
+  }
+  await expect(page.locator(".screen-design .triangle-counter")).toHaveCount(1);
+  await expect(page.locator(".triangle-counter")).toHaveAttribute("data-usage-state", /^(low|medium|high)$/);
 }
 
 async function expectNoHorizontalPageOverflow(page: Page) {
@@ -179,8 +226,20 @@ for (const viewport of viewports) {
           await expectNoHorizontalPageOverflow(page);
           await expectContainedLayout(page);
           await expectDesignColumnsDoNotOverlap(page, viewport);
+          await expectDesignAreaAndCounter(page, viewport);
 
-          await page.locator('[data-action="open-command-console"]').click();
+          if (viewport.width < 1024) {
+            const inspector = page.locator(".design-inspector");
+            const drawerToggle = page.locator('[data-action="cycle-inspector-state"]');
+            await drawerToggle.click();
+            await expect(inspector).toHaveAttribute("data-inspector-state", "full");
+            await drawerToggle.click();
+            await expect(inspector).toHaveAttribute("data-inspector-state", "collapsed");
+            await drawerToggle.click();
+            await expect(inspector).toHaveAttribute("data-inspector-state", "half");
+          }
+
+          await openSecondaryAction(page, "open-command-console");
           await expect(page.locator(".command-console-panel")).toBeVisible();
           await page.locator("#command-json").fill(JSON.stringify({
             command: "batch",
@@ -197,7 +256,7 @@ for (const viewport of viewports) {
           await expectContainedLayout(page);
           await page.locator('[data-action="close-command-console"]').click();
 
-          await page.locator('[data-action="import-glb"]').click();
+          await openSecondaryAction(page, "import-glb");
           await expect(page.locator(".glb-import-panel")).toBeVisible();
           await expectNoHorizontalPageOverflow(page);
           await expectContainedLayout(page);
@@ -215,6 +274,7 @@ for (const viewport of viewports) {
           const visibleTree = viewport.width < 1024 ? ".inspector-content" : ".inspector-side-panels";
           await page.locator(`${visibleTree} [data-action="select-object"][data-object-id="matrix-cube-b"]`).click();
           const canvas = page.locator(".viewport-host canvas");
+          await canvas.scrollIntoViewIfNeeded();
           const canvasBounds = await canvas.boundingBox();
           expect(canvasBounds).not.toBeNull();
           await page.touchscreen.tap(canvasBounds!.x + canvasBounds!.width / 2, canvasBounds!.y + canvasBounds!.height / 2);
