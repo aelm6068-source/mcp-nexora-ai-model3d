@@ -1,0 +1,26 @@
+# Nexora AI Model3D MCP
+
+Nexora's open browser tab is the source of truth. The local engine/renderer in that tab executes MCP commands against the active design. A Cloudflare Worker is relay-only; it is not the renderer or source of truth.
+
+Connection: the app creates a session over HTTPS + WebSocket. Keep the browser tab open while connected.
+
+Generic endpoint shape (never a real credential):
+https://<worker-host>/mcp/<session-secret>
+
+Session controls live in Settings or the design actions menu: create, show, copy, renew, revoke. Treat the session secret like a password; do not share it and revoke it after use.
+Arabic warning: عامله زي كلمة مرور، متشاركوش، ألغِه بعد الاستخدام
+English: Treat it like a password; do not share it; revoke it after use.
+
+Eight exact tool names:
+- get_environment
+- execute_commands
+- get_scene
+- undo
+- redo
+- capture_views
+- compare_to_reference
+- import_glb
+
+Connector notes: Claude custom connectors generally support OAuth, static headers, and no auth, but may reject path secrets. ChatGPT custom MCP access depends on plan; do not claim free-tier support.
+
+The UI page is /ai/. No real session token, credential, or secret belongs in this file.

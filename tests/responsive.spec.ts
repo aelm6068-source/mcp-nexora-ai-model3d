@@ -91,7 +91,7 @@ async function expectNoHorizontalPageOverflow(page: Page) {
 
 async function expectContainedLayout(page: Page) {
   const issues = await page.evaluate(() => {
-    const selector = ".topbar, .screen, .screen-design, .screen-command-docs, .command-doc-card, .command-environment, .page-heading-copy, .design-workspace, .design-viewport, .design-inspector, .project-form, .level-options, .level-option, .recommendation-card, .project-card, .project-card-title-row, .settings-panel, .scene-tree, .scene-tree-row, .object-properties, .property-fieldset, .property-vector-grid, .command-console-panel, .activity-list, .glb-import-panel, .glb-drop-zone, .glb-analysis, .reference-panel, .reference-compare-controls, .reference-compare-field, .reference-compare-check, .reference-comparison-result, .reference-difference-figure, .capture-controls, .capture-options, .capture-view-fieldset, .capture-results, .capture-view-card, .capture-contact-sheet, .reference-opacity-field";
+    const selector = ".topbar, .screen, .screen-design, .screen-command-docs, .command-doc-card, .command-environment, .page-heading-copy, .design-workspace, .design-viewport, .design-inspector, .project-form, .level-options, .level-option, .recommendation-card, .project-card, .project-card-title-row, .settings-panel, .scene-tree, .scene-tree-row, .object-properties, .property-fieldset, .property-vector-grid, .command-console-panel, .activity-list, .glb-import-panel, .glb-drop-zone, .glb-analysis, .reference-panel, .reference-compare-controls, .reference-compare-field, .reference-compare-check, .reference-comparison-result, .reference-difference-figure, .capture-controls, .capture-options, .capture-view-fieldset, .capture-results, .capture-view-card, .capture-contact-sheet, .reference-opacity-field, .ai-bridge-section, .ai-bridge-secret-block, .ai-bridge-secret-value, .ai-bridge-activity-list";
     return Array.from(document.querySelectorAll<HTMLElement>(selector))
       .filter((element) => {
         const style = getComputedStyle(element);
@@ -329,6 +329,15 @@ for (const viewport of viewports) {
 
           await page.getByRole("button", { name: locale === "ar" ? "الإعدادات" : "Settings" }).click();
           await expect(page.locator(".settings-panel")).toBeVisible();
+          await expect(page.locator(".ai-bridge-section")).toBeVisible();
+          await expect(page.locator(".ai-bridge-section")).toContainText(locale === "ar" ? "ربط الذكاء الاصطناعي" : "Connect AI");
+          await page.locator('[data-action="toggle-ai-bridge"]').click();
+          await expect(page.locator('[data-action="toggle-ai-bridge"]')).toHaveAttribute("aria-expanded", "true");
+          await expect(page.locator('[data-action="create-ai-bridge-session"]')).toBeVisible();
+          await expect(page.locator('[data-action="create-ai-bridge-session"]')).toBeEnabled();
+          await expect(page.locator(".ai-bridge-section")).not.toContainText("/mcp/");
+          await expectNoHorizontalPageOverflow(page);
+          await expectContainedLayout(page);
           await expect(page.locator(".build-id")).toHaveText(/[0-9a-f]{7} · \d{4}-\d{2}-\d{2}/);
           await expectNoHorizontalPageOverflow(page);
           await expectContainedLayout(page);
@@ -339,6 +348,7 @@ for (const viewport of viewports) {
           expect(settings.left).toBeGreaterThanOrEqual(-1);
           expect(settings.right).toBeLessThanOrEqual(viewport.width + 1);
           expect(settings.scrollWidth).toBeLessThanOrEqual(settings.clientWidth + 1);
+          await page.locator('[data-action="close-settings"]').click();
 
           await page.goto("/#/projects");
           await expect(page.locator(".screen-projects")).toBeVisible();

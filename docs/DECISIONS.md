@@ -68,3 +68,20 @@
 ### استئناف R بعد حل صلاحية Cloudflare
 
 سُجل الرفض السابق كتاريخ للمحاولة قبل تحديث الصلاحية. بعد التحقق من وجود نطاق `workers.dev` للحساب وإضافة Origin المعاينة إلى قائمة السماح، نُفذت محاولة نشر واحدة جديدة ونجحت. Worker الحالي على `https://nexora-ai-bridge.jdkssjjxsi.workers.dev`. لم نضف سرًا ثابتًا عبر `wrangler secret put`؛ كل أسرار الجلسات تُنشأ وقت التشغيل عشوائيًا وتُخزن مجزأة. تظل مراحل S وT ضمن الطابور المصرح به.
+
+### مراجع Cloudflare التشغيلية
+
+- [workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/): النطاق الفرعي يُدار من Workers & Pages في لوحة Cloudflare، ويأخذ Worker عنوان `<name>.<account-subdomain>.workers.dev`. أكد API أن نطاق الحساب موجود مسبقًا. توضح الصفحة أيضًا أن Browser Integrity Check قد يرفض بعض User-Agent الافتراضية للأدوات الآلية على `workers.dev`؛ لذلك يرسل اختبار MCP الحي User-Agent وصفيًا.
+- [Workers roles and permissions](https://developers.cloudflare.com/workers/authorization/workers/): نشر Worker موجود يتطلب Editor؛ إنشاء Worker جديد يتطلب Workers Admin على مستوى المنتج. كان Worker غير موجود قبل المحاولة الناجحة.
+- [Cloudflare Workers observability](https://developers.cloudflare.com/workers/observability/): إعدادات logs وtraces والقياسات جزء من observability؛ بقي `observability.enabled = false` في إعداد Wrangler.
+
+
+## المرحلة S — واجهة العميل وربط التطبيق المفتوح
+
+- **السر وطول عمر الجلسة:** يظل رابط MCP بسر الجلسة الخيار الافتراضي بناءً على طلب المالك، بينما `/mcp/<session-id>` مع `Authorization: Bearer <secret>` طريقة بديلة للجلسة ذاتها. مفاتيح الجلسة والإدارة تبقى في `sessionStorage` للتبويب الحالي فقط، ولا تُكتب في `localStorage`؛ رابط MCP ورأس Bearer مخفيان حتى يكشفهما المستخدم. التجديد التلقائي يعمل عند انتهاء مهلة الجلسة في Worker ويستبدل السر، ثم يحدّث اعتماد WebSocket ويعيد الاتصال. الإلغاء يطلب الحذف من Worker ويمسح الحالة والمخزن المؤقت محليًا. التحذير الظاهر: «عامله زي كلمة مرور، متشاركوش، ألغِه بعد الاستخدام».
+- **مصدر الحقيقة وترتيب الأوامر:** لا ينشئ Worker محركًا أو مشهدًا. التطبيق المفتوح وحده ينفذ عبر `CommandEngine` والعارض؛ يستخدم المستخدم والذكاء الاصطناعي `enqueueEditorCommand` والطابور نفسه لتسلسل التغييرات. تبقى عمليات التقاط الزوايا ومقارنة المرجع معلّقة حتى يعيد العارض النتيجة، وتُحدّث الشجرة والعداد وسجل النشاط بعد نجاح الأوامر.
+- **استيراد GLB عن بُعد:** يسمح فقط بـHTTPS، دون credentials أو Referer، ويرفض التحويلات؛ تُرفض loopback وعناوين الشبكات الخاصة والمضيفات المحلية، ويجري التحضير والتحقق من ميزانية المستوى قبل اعتماد الاستيراد محليًا.
+- **قنوات المساعدة:** `/ai/` شرح ثنائي اللغة و`/llms.txt` إرشاد نصي، وكلاهما يستخدم شكل عنوان عام `https://<worker-host>/mcp/<session-secret>` بلا جلسة فعلية. `index.html` يضبط `Referrer-Policy: no-referrer`.
+- **إصلاحا القبول:** فصلنا `hasReadyAiBridgeDesign()` عن `canConnectAiBridge()` بعد أن أظهر Playwright أن استخدام شرط الاتصال عند إنشاء الجلسة يمنعها دائمًا قبل وجود session. ولأن قائمة إجراءات التصميم أضيف إليها عنصر جسر جديد، أضيفت قاعدة landscape للشاشات بعرض 1024px فما فوق لتوسيط القائمة رأسيًا وحصر ارتفاعها داخل العارض مع التمرير؛ اختبارات الـ1280×720 تثبت الحدود.
+- **OAuth المخطط:** OAuth مع تسجيل الدخول بجوجل هو المسار المخطط له لاحقًا، وليس جزءًا من R/S/T الحالية؛ لا نطلب Google Sign-In ولا نسجل حسابات في هذا التنفيذ.
+- **التحقق:** Playwright ‏75/75 يغطي 56 تركيبًا (7 مقاسات × لغتين × أربعة ثيمات) واختبار الجسر، وPWA ‏5/5. التفاصيل والأحجام في `docs/PROGRESS.md`؛ قيود الأسرار والتسجيل في `docs/SECURITY_NOTES.md`.

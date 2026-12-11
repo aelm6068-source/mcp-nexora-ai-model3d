@@ -108,3 +108,9 @@
 2026-12-12 | R preflight | تحقق workers.dev الحالي؛ Worker target لم يكن موجودًا؛ worker typecheck ناجح وworker test 4/4 وdry-run 916.53 KiB / 175.87 KiB gzip.
 2026-12-12 | R deploy resumed | محاولة Wrangler الوحيدة بعد إصلاح الصلاحية نجحت؛ Worker `https://nexora-ai-bridge.jdkssjjxsi.workers.dev`، version `7db4e553-5ef9-4c02-bba1-16fb8392cf70`.
 2026-12-12 | R live checks | `/health` HTTP 200؛ Origins preview والإنتاج preflight 204؛ Origin غير المصرح 403.
+
+2026-12-12 | stage-8b S UI/client | أضفت قسم الجسر العربي/الإنجليزي، sessionStorage مؤقتًا، رابطًا مخفيًا افتراضيًا، وBearer اختياريًا، وإدارة إنشاء/تجديد/إلغاء وstatus/activity وإرشادات `/ai/` و`/llms.txt`.
+2026-12-12 | stage-8b S engine/transport | أضفت WebSocket وheartbeat وإعادة اتصال تدريجية، وربط عمليات MCP الثماني بالطابور والمحرك والعارض المحليين، واستيراد GLB عبر HTTPS مع منع المضيفات المحلية وredirects وcredentials/Referer.
+2026-12-12 | stage-8b S regression fixes | كشف اختبار الجسر أن شرط الجاهزية يشترط جلسة موجودة قبل الإنشاء، ففُصلت جاهزية التصميم عن حالة الاتصال. وكشفت إضافة خيار الجسر تجاوز قائمة الأدوات عند 1280×720؛ وُسّطت القائمة وحُد ارتفاعها. نجحت الاختبارات المستهدفة للمقاس 1280×720 ‏8/8.
+2026-12-12 | stage-8b S acceptance | نجح typecheck، وVitest ‏33/33، وWorker ‏4/4 وtypecheck، واختبارات التحويل ‏5/5، وworker dry-run ‏916.53 KiB / ‏175.87 KiB gzip، وMCP SDK smoke ‏8 أدوات عبر مساري السر وBearer، وPlaywright ‏75/75، وPWA ‏5/5. لم تُجر بعد مراجعة سجلات Worker السحابية المباشرة.
+2026-12-12 | stage-8b S predeploy | فحص diff وأسماء الملفات وحالة Git وcommit authors وقراءة المساحة؛ لم يظهر commit غريب أو نمط اعتماد عالي الثقة في الملفات المعدلة. build id النهائي، commit/tag/push ونشر Pages والتحقق الحي من صفحات المساعدة ما زالت خطوات نهاية S.

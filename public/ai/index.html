@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Nexora AI Model3D MCP connector guidance: secure sessions, browser truth, and verified tools.">
+  <title>Nexora AI · MCP connector</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0b1020; --panel:#121a2f; --panel-2:#18233e; --text:#eef3ff; --muted:#a9b7d4; --line:#2b3b61; --accent:#9fe7d2; --accent-ink:#0b2a2a; --warning:#ffd58a; --radius:18px; }
+    * { box-sizing:border-box; }
+    html { scroll-behavior:smooth; }
+    body { margin:0; background:radial-gradient(circle at 85% 0%, #24365c 0, transparent 36rem),var(--bg); color:var(--text); font:16px/1.65 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    a { color:var(--accent); }
+    a:focus-visible, button:focus-visible { outline:3px solid var(--warning); outline-offset:3px; }
+    .wrap { width:min(1120px, calc(100% - 2rem)); margin:auto; }
+    header { padding:1.25rem 0 4rem; }
+    nav { display:flex; justify-content:space-between; gap:1rem; align-items:center; }
+    .brand { color:var(--text); font-weight:750; letter-spacing:.02em; text-decoration:none; }
+    .badge { color:var(--accent); border:1px solid var(--line); border-radius:999px; padding:.35rem .7rem; font-size:.85rem; }
+    .hero { max-width:800px; padding-top:4.5rem; }
+    .eyebrow { color:var(--accent); text-transform:uppercase; letter-spacing:.14em; font-size:.78rem; font-weight:700; }
+    h1,h2,h3 { line-height:1.15; letter-spacing:-.025em; }
+    h1 { font-size:clamp(2.5rem, 7vw, 5.5rem); margin:.6rem 0 1.2rem; }
+    h2 { font-size:clamp(1.7rem, 3vw, 2.45rem); margin-top:0; }
+    h3 { font-size:1.1rem; margin-bottom:.45rem; }
+    .lead { color:var(--muted); font-size:clamp(1.05rem,2vw,1.3rem); max-width:66ch; }
+    .hero-actions { display:flex; flex-wrap:wrap; gap:.8rem; margin-top:1.5rem; }
+    .button { display:inline-block; border-radius:999px; padding:.7rem 1rem; background:var(--accent); color:var(--accent-ink); font-weight:750; text-decoration:none; }
+    .button.secondary { background:transparent; color:var(--text); border:1px solid var(--line); }
+    main { display:grid; gap:1.25rem; padding-bottom:4rem; }
+    section { scroll-margin-top:1rem; }
+    .card { background:color-mix(in srgb, var(--panel) 94%, transparent); border:1px solid var(--line); border-radius:var(--radius); padding:clamp(1.2rem,3vw,2rem); }
+    .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.25rem; }
+    .steps { counter-reset:step; display:grid; gap:.8rem; padding:0; list-style:none; }
+    .steps li { counter-increment:step; display:grid; grid-template-columns:2.2rem 1fr; gap:.8rem; align-items:start; }
+    .steps li::before { content:counter(step); display:grid; place-items:center; width:2.2rem; height:2.2rem; border-radius:50%; background:var(--accent); color:var(--accent-ink); font-weight:800; }
+    code { color:var(--accent); background:#0a1223; border:1px solid var(--line); border-radius:8px; padding:.12rem .4rem; overflow-wrap:anywhere; }
+    .url { display:block; margin-top:.8rem; padding:1rem; font-size:1.05rem; }
+    .callout { border-left:4px solid var(--warning); background:#2b2414; }
+    [dir="rtl"] .callout { border-left:0; border-right:4px solid var(--warning); }
+    .arabic { font-family:system-ui,"Noto Sans Arabic",sans-serif; }
+    .tool-list { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.65rem; list-style:none; padding:0; margin:1rem 0 0; }
+    .tool-list li { background:var(--panel-2); border:1px solid var(--line); border-radius:10px; padding:.65rem .7rem; }
+    footer { border-top:1px solid var(--line); color:var(--muted); padding:2rem 0 3rem; }
+    @media (max-width:700px) { .grid { grid-template-columns:1fr; } .tool-list { grid-template-columns:repeat(2,minmax(0,1fr)); } nav { align-items:flex-start; } }
+    @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+  </style>
+</head>
+<body>
+  <header class="wrap">
+    <nav aria-label="Primary navigation">
+      <a class="brand" href="#top">NEXORA / AI</a>
+      <span class="badge">Stage S · MCP</span>
+    </nav>
+    <div class="hero" id="top">
+      <p class="eyebrow">Open browser tab · local execution</p>
+      <h1>Connect your AI to the scene you can see.</h1>
+      <p class="lead">Nexora’s open browser tab is the source of truth. Its local engine and renderer execute MCP commands against the current design, while a Cloudflare Worker acts only as a relay.</p>
+      <div class="hero-actions"><a class="button" href="#setup">Connection steps</a><a class="button secondary" href="#tools">Verified tools</a></div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="grid" aria-label="English and Arabic overview">
+      <article class="card">
+        <p class="eyebrow">How it works</p>
+        <h2>Truth stays local</h2>
+        <p>The app creates a session over HTTPS + WebSocket. Your AI sends MCP requests to the session endpoint; the open Nexora tab receives them and its local engine/renderer performs the work. The Worker forwards traffic only—it does not become the renderer or the source of truth.</p>
+        <p><strong>Keep the browser tab open</strong> while connected. Closing it, suspending it, or changing the active design can make the connection unavailable or change what commands act on.</p>
+      </article>
+      <article class="card arabic" lang="ar" dir="rtl">
+        <p class="eyebrow">كيف يعمل</p>
+        <h2>الحقيقة تظل محلية</h2>
+        <p>تبويب Nexora المفتوح في المتصفح هو مصدر الحقيقة. التطبيق ينشئ جلسة عبر HTTPS + WebSocket، ومحرك العرض المحلي ينفّذ أوامر MCP على التصميم الحالي. عامل Cloudflare مجرد وسيط لترحيل الاتصال، وليس محرك العرض ولا مصدر الحقيقة.</p>
+        <p><strong>لازم تسيب تبويب المتصفح مفتوح</strong> أثناء الاتصال؛ إغلاقه أو تغييره قد يوقف الاتصال أو يغيّر التصميم الذي تُطبَّق عليه الأوامر.</p>
+      </article>
+    </section>
+
+    <section class="card" id="setup">
+      <p class="eyebrow">Setup</p>
+      <h2>Create and manage a session</h2>
+      <ol class="steps">
+        <li><div><strong>Open the controls.</strong> In Nexora, use <strong>Settings</strong> or the <strong>design actions menu</strong>.</div></li>
+        <li><div><strong>Use the session controls.</strong> Create, show, copy, renew, or revoke the app-created session. Copy only into the connector configuration you trust.</div></li>
+        <li><div><strong>Configure the connector.</strong> Use HTTPS + WebSocket and the generic URL shape below. Never paste a real token into documentation, screenshots, tickets, or public pages.</div></li>
+        <li><div><strong>Keep Nexora open.</strong> The local engine/renderer in the open tab must remain available for commands to execute.</div></li>
+      </ol>
+      <code class="url">https://&lt;worker-host&gt;/mcp/&lt;session-secret&gt;</code>
+      <div class="callout card" style="margin-top:1rem">
+        <strong>Secret handling:</strong> Treat the session secret like a password. Revoke it after use, and renew it if it may have been exposed.<br>
+        <span class="arabic" lang="ar" dir="rtl">عامله زي كلمة مرور، متشاركوش، ألغِه بعد الاستخدام</span>
+      </div>
+    </section>
+
+    <section class="grid">
+      <article class="card" id="tools">
+        <p class="eyebrow">MCP surface</p>
+        <h2>Eight exact tool names</h2>
+        <p>These are the currently documented tool names exposed by the local engine:</p>
+        <ul class="tool-list">
+          <li><code>get_environment</code></li><li><code>execute_commands</code></li><li><code>get_scene</code></li><li><code>undo</code></li>
+          <li><code>redo</code></li><li><code>capture_views</code></li><li><code>compare_to_reference</code></li><li><code>import_glb</code></li>
+        </ul>
+      </article>
+      <article class="card">
+        <p class="eyebrow">Connector notes</p>
+        <h2>Compatibility is not a promise</h2>
+        <p>Claude custom connectors currently support OAuth, static headers, and no-auth configurations in general, but a connector may reject path secrets. If that happens, use the connector’s supported authentication field without exposing the session secret.</p>
+        <p>ChatGPT custom MCP access depends on the plan and account configuration. Do not claim or assume free-tier support.</p>
+      </article>
+    </section>
+
+    <section class="card arabic" lang="ar" dir="rtl">
+      <p class="eyebrow">ملخص سريع</p>
+      <h2>قبل ما تبدأ</h2>
+      <ul>
+        <li>استخدم Settings أو قائمة إجراءات التصميم لإنشاء الجلسة أو إظهارها أو نسخها أو تجديدها أو إلغائها.</li>
+        <li>الاتصال يتم عبر HTTPS + WebSocket، والـ Worker مجرد وسيط.</li>
+        <li>سيب تبويب المتصفح مفتوحًا لأن المحرك والـ renderer المحليين هما اللي بينفّذوا الأوامر.</li>
+        <li>Claude قد يدعم OAuth أو static headers أو no auth، لكن ممكن يرفض الأسرار داخل المسار. وصول ChatGPT لـ custom MCP حسب الخطة؛ ما تفترضش دعم الخطة المجانية.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="wrap"><p>Nexora AI Model3D · Local tab truth, relayed connection, explicit session control.</p></footer>
+</body>
+</html>

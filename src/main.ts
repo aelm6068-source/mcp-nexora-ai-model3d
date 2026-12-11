@@ -2,13 +2,15 @@ import "./styles.css";
 import { getViewportMetrics } from "./renderer-metrics";
 import { checkGlbFileSize, LEVEL_LIMITS, QUALITY_LEVELS, type QualityLevel } from "./engine/limits";
 import { CommandEngine, type OperationResult } from "./engine/engine";
-import { captureViewAngles, captureViewsSchema, compareToReferenceSchema, type CaptureViewsCommand, type CompareToReferenceCommand, type Material, type Transform } from "./engine/schemas";
+import { captureViewAngles, captureViewsSchema, compareToReferenceSchema, executeCommandsInputSchema, mcpCaptureViewsSchema, mcpCompareToReferenceSchema, mcpImportGlbSchema, type CaptureViewsCommand, type CompareToReferenceCommand, type Material, type Transform } from "./engine/schemas";
 import type { DesignViewportBridge, EditorTool } from "./design-bridge";
 import { deleteStoredAsset, deleteStoredAssets, deleteStoredDesign, deleteStoredReference, readStoredAssets, readStoredDesign, readStoredReference, writeStoredAsset, writeStoredDesign, writeStoredReference, type StoredDesign, type StoredGlbAsset, type StoredProjectMetadata, type StoredReferenceImage } from "./design-storage";
 import type { GlbPreparationResult } from "./glb-import";
 import type { ImportSource } from "./engine/schemas";
 import type { CapturedViewsResult, ReferenceComparisonResult } from "./renderer";
 import type { ExportAxis, ExportFormat, ExportOptions, ExportUnit } from "./exporters";
+import { AiBridgeClient, DEFAULT_BRIDGE_ORIGIN, type BridgeSession, type BridgeStatus, type ConnectionState } from "./ai-bridge-client";
+import type { BrowserRequest } from "./ai-bridge-protocol";
 
 type ThemeId = "coral" | "paper" | "sun" | "night";
 type Locale = "ar" | "en";
@@ -19,6 +21,111 @@ type Route =
   | { kind: "docs" }
   | { kind: "design"; id: string }
   | { kind: "not-found" };
+
+const bridgeCopy = {
+  ar: {
+    bridgeTitle: "ربط الذكاء الاصطناعي",
+    bridgeDescription: "اربط عميل MCP بالمحرر المفتوح؛ المحرك والعارض المحليان هما مصدر الحقيقة.",
+    bridgeAction: "ربط الذكاء الاصطناعي",
+    bridgeManage: "إدارة اتصال AI",
+    bridgeExpand: "فتح إعدادات الاتصال",
+    bridgeCollapse: "إخفاء إعدادات الاتصال",
+    bridgeCreate: "إنشاء جلسة آمنة",
+    bridgeBusy: "جارٍ الاتصال…",
+    bridgeStatusConnected: "تبويب Nexora متصل",
+    bridgeStatusConnecting: "جارٍ الاتصال بالمتصفح…",
+    bridgeStatusDisconnected: "المتصفح غير متصل",
+    bridgeAiActive: "هناك طلب ذكاء اصطناعي جارٍ",
+    bridgeAiIdle: "لا توجد طلبات AI الآن",
+    bridgeExpires: "تنتهي الجلسة",
+    bridgeRenew: "تجديد وتبديل السر الآن",
+    bridgeRevoke: "إلغاء الجلسة فورًا",
+    bridgeShowLink: "إظهار رابط MCP",
+    bridgeHideLink: "إخفاء رابط MCP",
+    bridgeShowHeader: "إظهار خيار Bearer الاختياري",
+    bridgeHideHeader: "إخفاء خيار Bearer",
+    bridgeCopyLink: "نسخ رابط MCP الأساسي",
+    bridgeCopyEndpoint: "نسخ عنوان Bearer",
+    bridgeCopyHeader: "نسخ ترويسة Bearer",
+    bridgeCopied: "تم النسخ",
+    bridgeCopyFailed: "تعذر النسخ؛ انسخ النص الظاهر يدويًا.",
+    bridgeWarning: "عامله زي كلمة مرور، متشاركوش، ألغِه بعد الاستخدام",
+    bridgeWarningEnglish: "Treat it like a password, do not share it, revoke it after use.",
+    bridgeLinkLabel: "رابط MCP الأساسي — السر داخل المسار",
+    bridgeEndpointLabel: "عنوان MCP لخيار Bearer",
+    bridgeHeaderLabel: "Authorization header",
+    bridgeAutoRenew: "يُبدّل سر الجلسة تلقائيًا عند انتهاء الصلاحية.",
+    bridgeAutoRenewing: "جارٍ تبديل سر الجلسة…",
+    bridgeAutoRenewed: "انتهت الصلاحية وتم تبديل السر تلقائيًا.",
+    bridgeAutoRenewFailed: "تعذر التبديل التلقائي؛ أعد الاتصال بالإنترنت لتجديد الجلسة.",
+    bridgeCreateFailed: "تعذر إنشاء الجلسة. حاول مرة أخرى بعد قليل.",
+    bridgeRenewFailed: "تعذر تجديد الجلسة. تحقق من الاتصال ثم أعد المحاولة.",
+    bridgeRevokeFailed: "تعذر إلغاء الجلسة. تحقق من الاتصال ثم أعد المحاولة.",
+    bridgeRevoked: "تم إلغاء الجلسة وإبطال سرها.",
+    bridgeStorageWarning: "تعذر حفظ الجلسة في هذا التبويب؛ انسخ إعداد الاتصال قبل إغلاقه.",
+    bridgeStatusFailed: "تعذر تحديث حالة الاتصال الآن.",
+    bridgeActivity: "نشاط الجلسة",
+    bridgeNoActivity: "لا يوجد نشاط بعد.",
+    bridgeSucceeded: "نجح",
+    bridgeFailed: "فشل",
+    bridgeOpenDesign: "افتح تصميمًا أولًا لإنشاء اتصال يعمل على المحرك المحلي.",
+    bridgeOpenProject: "افتح التصميم في هذا التبويب واضغط ربط الذكاء الاصطناعي.",
+    bridgeHelp: "إرشادات اتصال MCP",
+    bridgeClientHint: "رابط MCP الأساسي هو الخيار الافتراضي. خيار Bearer اختياري ويستخدم عنوان الجلسة نفسه.",
+  },
+  en: {
+    bridgeTitle: "Connect AI",
+    bridgeDescription: "Connect an MCP client to the open editor; its local engine and renderer remain the source of truth.",
+    bridgeAction: "Connect AI",
+    bridgeManage: "Manage AI connection",
+    bridgeExpand: "Open connection controls",
+    bridgeCollapse: "Hide connection controls",
+    bridgeCreate: "Create secure session",
+    bridgeBusy: "Connecting…",
+    bridgeStatusConnected: "Nexora tab connected",
+    bridgeStatusConnecting: "Connecting to browser…",
+    bridgeStatusDisconnected: "Browser disconnected",
+    bridgeAiActive: "An AI request is active",
+    bridgeAiIdle: "No active AI requests",
+    bridgeExpires: "Session expires",
+    bridgeRenew: "Renew and rotate secret now",
+    bridgeRevoke: "Revoke session now",
+    bridgeShowLink: "Show MCP URL",
+    bridgeHideLink: "Hide MCP URL",
+    bridgeShowHeader: "Show optional Bearer option",
+    bridgeHideHeader: "Hide Bearer option",
+    bridgeCopyLink: "Copy primary MCP URL",
+    bridgeCopyEndpoint: "Copy Bearer endpoint",
+    bridgeCopyHeader: "Copy Bearer header",
+    bridgeCopied: "Copied",
+    bridgeCopyFailed: "Could not copy; copy the visible text manually.",
+    bridgeWarning: "Treat it like a password, do not share it, revoke it after use.",
+    bridgeWarningEnglish: "Treat it like a password, do not share it, revoke it after use.",
+    bridgeLinkLabel: "Primary MCP URL — secret in the path",
+    bridgeEndpointLabel: "MCP endpoint for Bearer option",
+    bridgeHeaderLabel: "Authorization header",
+    bridgeAutoRenew: "The session secret rotates automatically when it expires.",
+    bridgeAutoRenewing: "Rotating the session secret…",
+    bridgeAutoRenewed: "The session expired and its secret was rotated automatically.",
+    bridgeAutoRenewFailed: "Automatic rotation failed; reconnect to the internet to renew the session.",
+    bridgeCreateFailed: "Could not create the session. Try again shortly.",
+    bridgeRenewFailed: "Could not renew the session. Check the connection and retry.",
+    bridgeRevokeFailed: "Could not revoke the session. Check the connection and retry.",
+    bridgeRevoked: "The session was revoked and its secret invalidated.",
+    bridgeStorageWarning: "This tab could not save the session; copy the connector settings before closing it.",
+    bridgeStatusFailed: "Could not refresh connection status right now.",
+    bridgeActivity: "Session activity",
+    bridgeNoActivity: "No activity yet.",
+    bridgeSucceeded: "Succeeded",
+    bridgeFailed: "Failed",
+    bridgeOpenDesign: "Open a design first to connect the local engine.",
+    bridgeOpenProject: "Open the design in this tab and connect AI.",
+    bridgeHelp: "MCP connection guide",
+    bridgeClientHint: "The MCP URL is the default. Bearer is optional and uses the same session.",
+  },
+} as const;
+
+type BridgeCopyKey = keyof typeof bridgeCopy.ar;
 
 interface Project {
   id: string;
@@ -46,6 +153,7 @@ const qualityLevels: readonly QualityLevel[] = QUALITY_LEVELS;
 const projectStorageKey = "nexora-projects";
 const converterUrlStorageKey = "nexora-converter-url";
 const converterApiKeyStorageKey = "nexora-converter-api-key";
+const aiBridgeSessionStorageKey = "nexora-ai-bridge-session-v1";
 const themeNames: Record<Locale, Record<ThemeId, string>> = {
   ar: { coral: "مرجان", paper: "ورق مزاج", sun: "شمس", night: "ليل" },
   en: { coral: "Coral", paper: "Paper", sun: "Sun", night: "Night" },
@@ -644,13 +752,19 @@ function mountCurrentDesignViewport(): void {
     const route = getRoute();
     if (route.kind !== "design" || !getProject(route.id)) {
       module.disposeDesignViewport();
+      aiBridgeViewportReady = false;
+      syncAiBridgeConnectionForRoute(route);
       return;
     }
     const project = getProject(route.id);
     if (!project) return;
     ensureDesignSession(project);
     const host = app?.querySelector<HTMLElement>(".viewport-host");
-    if (host) module.mountDesignViewport(host, designBridge());
+    if (host) {
+      module.mountDesignViewport(host, designBridge());
+      aiBridgeViewportReady = true;
+      syncAiBridgeConnectionForRoute(route);
+    }
   }).catch(() => {
     const status = app?.querySelector<HTMLElement>(".viewport-status");
     if (status) {
@@ -663,6 +777,8 @@ function mountCurrentDesignViewport(): void {
 }
 
 function disposeLoadedDesignViewport(): void {
+  aiBridgeViewportReady = false;
+  syncAiBridgeConnectionForRoute();
   if (viewportModule) {
     viewportModule.disposeDesignViewport();
   } else if (viewportModulePromise) {
@@ -731,6 +847,34 @@ function storeValue(key: string, value: string): boolean {
   }
 }
 
+function readAiBridgeSession(): BridgeSession | null {
+  try {
+    const raw = window.sessionStorage.getItem(aiBridgeSessionStorageKey);
+    if (!raw) return null;
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const session = value as Partial<BridgeSession>;
+    if (!session.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(session.id)
+      || typeof session.secret !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(session.secret)
+      || typeof session.manageToken !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(session.manageToken)
+      || typeof session.expiresAt !== "number" || !Number.isFinite(session.expiresAt)
+      || typeof session.ttlHours !== "number" || !Number.isFinite(session.ttlHours)) return null;
+    return { id: session.id, secret: session.secret, manageToken: session.manageToken, expiresAt: session.expiresAt, ttlHours: session.ttlHours };
+  } catch {
+    return null;
+  }
+}
+
+function persistAiBridgeSession(session: BridgeSession | null): boolean {
+  try {
+    if (session) window.sessionStorage.setItem(aiBridgeSessionStorageKey, JSON.stringify(session));
+    else window.sessionStorage.removeItem(aiBridgeSessionStorageKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function readProjects(): Project[] {
   try {
     const raw = window.localStorage.getItem(projectStorageKey);
@@ -771,8 +915,35 @@ function t(key: CopyKey): string {
   return copy[activeLocale][key];
 }
 
+function bridgeT(key: BridgeCopyKey): string {
+  return bridgeCopy[activeLocale][key];
+}
+
 let activeTheme = readStoredValue<ThemeId>("nexora-theme", themeIds, "coral");
 let activeLocale = readStoredValue<Locale>("nexora-locale", ["ar", "en"], "ar");
+const aiBridgeClient = new AiBridgeClient();
+let aiBridgeSession = readAiBridgeSession();
+let aiBridgeConnectionState: ConnectionState = "disconnected";
+let aiBridgeStatus: BridgeStatus = { browserConnected: false, aiActive: false, activity: [] };
+let aiBridgeConnectionSessionId: string | null = null;
+let aiBridgeViewportReady = false;
+let aiBridgeExpanded = false;
+let aiBridgeBusy = false;
+let aiBridgeRevealLink = false;
+let aiBridgeRevealBearer = false;
+let aiBridgeNotice: BridgeCopyKey | null = null;
+let aiBridgeRequestCount = 0;
+let aiBridgeAutoRenewing = false;
+let aiBridgeRenewTimer: number | null = null;
+let aiBridgeStatusTimer: number | null = null;
+let editorCommandTail: Promise<unknown> = Promise.resolve();
+
+function enqueueEditorCommand<T>(operation: () => T | Promise<T>): Promise<T> {
+  const result = editorCommandTail.then(operation, operation);
+  editorCommandTail = result.then(() => undefined, () => undefined);
+  return result;
+}
+
 try {
   window.localStorage.removeItem("nexora-zoom-mode");
 } catch {
@@ -826,7 +997,7 @@ let activeEngine: CommandEngine | null = null;
 let selectedObjectId: string | null = null;
 let hiddenObjectIds = new Set<string>();
 let activeTool: EditorTool = "select";
-let activityLog: Array<{ id: number; command: string; actor: "user" | "console"; success: boolean }> = [];
+let activityLog: Array<{ id: number; command: string; actor: "user" | "console" | "ai"; success: boolean }> = [];
 let activitySequence = 0;
 let commandConsoleOpen = false;
 let commandConsoleDraft = '{"command":"add_primitive","primitive":"cube","name":"Cube"}';
@@ -1015,7 +1186,11 @@ function initializePwa(): void {
 function setSettingsOpen(open: boolean): void {
   if (settingsOpen === open) return;
   settingsOpen = open;
-  if (!open) versionTapCount = 0;
+  if (!open) {
+    versionTapCount = 0;
+    aiBridgeRevealLink = false;
+    aiBridgeRevealBearer = false;
+  }
 
   if (open) {
     settingsScrollY = window.scrollY;
@@ -1475,7 +1650,7 @@ async function confirmGlbImport(): Promise<void> {
   try {
     await writeStoredAsset(asset);
     if (activeDesignId !== projectId || !activeEngine) throw new Error("The active project changed before import completed.");
-    const commandResult = runEditorCommand({
+    const commandResult = await runEditorCommand({
       command: "import_glb",
       assetId,
       name: preparedGlbName || "Imported model",
@@ -1488,7 +1663,7 @@ async function confirmGlbImport(): Promise<void> {
       missingMaterialCount: result.analysis.missingMaterialCount,
       optimize: glbOptimizeMode,
       maxDimensionMeters: glbMaxDimensionMeters,
-    }, "user");
+    }, "user", projectId);
     if (!commandResult?.ok || !activeEngine.getScene().objects.some((object) => object.primitive === "imported" && object.assetId === assetId)) {
       await deleteStoredAsset(projectId, assetId);
       glbImportError = commandResult && !commandResult.ok ? commandResult.error.message : t("glbImportFailed");
@@ -1512,7 +1687,7 @@ async function confirmGlbImport(): Promise<void> {
   }
 }
 
-function addActivity(command: string, actor: "user" | "console", success: boolean): void {
+function addActivity(command: string, actor: "user" | "console" | "ai", success: boolean): void {
   activityLog = [{ id: ++activitySequence, command, actor, success }, ...activityLog].slice(0, 20);
 }
 
@@ -1522,25 +1697,27 @@ function operationCommandName(input: unknown): string {
   return typeof command === "string" ? command : "invalid command";
 }
 
-async function performCaptureViews(request: CaptureViewsCommand, projectId: string, actor: "user" | "console"): Promise<void> {
+async function performCaptureViews(request: CaptureViewsCommand, projectId: string, actor: "user" | "console" | "ai"): Promise<CapturedViewsResult | null> {
   try {
     const project = getProject(projectId);
     if (!project) throw new Error(t("noProjectFound"));
     const module = await loadViewportModule();
     const result = await module.captureDesignViews(request, qualityLimits[project.level].imageSize);
     const route = getRoute();
-    if (activeDesignId !== projectId || route.kind !== "design" || route.id !== projectId) return;
+    if (activeDesignId !== projectId || route.kind !== "design" || route.id !== projectId) return null;
     captureResult = result;
     captureError = "";
     commandConsoleFeedback = t("captureComplete");
     addActivity("capture_views", actor, true);
+    return result;
   } catch (error) {
     const route = getRoute();
-    if (activeDesignId !== projectId || route.kind !== "design" || route.id !== projectId) return;
+    if (activeDesignId !== projectId || route.kind !== "design" || route.id !== projectId) return null;
     captureResult = null;
     captureError = `${t("captureFailed")} ${error instanceof Error ? error.message : String(error)}`;
     commandConsoleFeedback = captureError;
     addActivity("capture_views", actor, false);
+    return null;
   } finally {
     if (activeDesignId === projectId) {
       capturePending = false;
@@ -1550,25 +1727,27 @@ async function performCaptureViews(request: CaptureViewsCommand, projectId: stri
   }
 }
 
-async function performReferenceComparison(request: CompareToReferenceCommand, projectId: string, actor: "user" | "console", requestId: number): Promise<void> {
+async function performReferenceComparison(request: CompareToReferenceCommand, projectId: string, actor: "user" | "console" | "ai", requestId: number): Promise<ReferenceComparisonResult | null> {
   try {
     const reference = await readStoredReference(projectId);
     if (!reference) throw new Error(t("referenceCompareNoImage"));
     const module = await loadViewportModule();
     const result = await module.compareDesignToReference(request, reference.blob);
     const route = getRoute();
-    if (requestId !== referenceComparisonRequestId || activeDesignId !== projectId || route.kind !== "design" || route.id !== projectId) return;
+    if (requestId !== referenceComparisonRequestId || activeDesignId !== projectId || route.kind !== "design" || route.id !== projectId) return null;
     referenceComparisonResult = result;
     referenceComparisonError = t("referenceCompareComplete");
     commandConsoleFeedback = t("referenceCompareComplete");
     addActivity("compare_to_reference", actor, true);
+    return result;
   } catch (error) {
     const route = getRoute();
-    if (requestId !== referenceComparisonRequestId || activeDesignId !== projectId || route.kind !== "design" || route.id !== projectId) return;
+    if (requestId !== referenceComparisonRequestId || activeDesignId !== projectId || route.kind !== "design" || route.id !== projectId) return null;
     referenceComparisonResult = null;
     referenceComparisonError = `${t("referenceCompareFailed")} ${error instanceof Error ? error.message : String(error)}`;
     commandConsoleFeedback = referenceComparisonError;
     addActivity("compare_to_reference", actor, false);
+    return null;
   } finally {
     if (requestId === referenceComparisonRequestId && activeDesignId === projectId) {
       referenceComparisonPending = false;
@@ -1578,94 +1757,100 @@ async function performReferenceComparison(request: CompareToReferenceCommand, pr
   }
 }
 
-function runEditorCommand(input: unknown, actor: "user" | "console"): OperationResult | null {
-  if (!activeEngine || !activeDesignId) return null;
-  if (designLoadInProgress === activeDesignId) {
-    commandConsoleFeedback = activeLocale === "ar" ? "انتظر اكتمال استعادة المشروع قبل تنفيذ الأوامر." : "Wait for the project to finish loading before running commands.";
-    render();
-    return null;
-  }
-  const result = activeEngine.execute(input);
-  const commandName = operationCommandName(input);
-  if (commandName === "capture_views") {
-    if (!result.ok) {
-      addActivity(commandName, actor, false);
-      commandConsoleFeedback = result.error.message;
+function runEditorCommand(input: unknown, actor: "user" | "console" | "ai", expectedProjectId = activeDesignId): Promise<OperationResult | null> {
+  return enqueueEditorCommand(async () => {
+    if (!activeEngine || !activeDesignId || activeDesignId !== expectedProjectId) return null;
+    if (designLoadInProgress === activeDesignId) {
+      commandConsoleFeedback = activeLocale === "ar" ? "انتظر اكتمال استعادة المشروع قبل تنفيذ الأوامر." : "Wait for the project to finish loading before running commands.";
       render();
-      return result;
+      return null;
     }
-    const request = captureViewsSchema.parse(input);
-    captureResult = null;
-    captureError = "";
-    capturePending = true;
-    commandConsoleFeedback = t("capturePending");
-    render();
-    void performCaptureViews(request, activeDesignId, actor);
-    return result;
-  }
-  if (commandName === "compare_to_reference") {
-    if (!result.ok) {
-      addActivity(commandName, actor, false);
-      commandConsoleFeedback = result.error.message;
-      render();
-      return result;
-    }
-    const request = compareToReferenceSchema.parse(input);
-    const requestId = ++referenceComparisonRequestId;
-    referenceComparisonResult = null;
-    referenceComparisonError = "";
-    referenceComparisonPending = true;
-    commandConsoleFeedback = t("referenceComparePending");
-    render();
-    void performReferenceComparison(request, activeDesignId, actor, requestId);
-    return result;
-  }
-  addActivity(commandName, actor, result.ok);
-  if (result.ok) {
-    captureResult = null;
-    captureError = "";
-    referenceComparisonRequestId += 1;
-    referenceComparisonResult = null;
-    referenceComparisonPending = false;
-    referenceComparisonError = "";
-    const lastStep = result.steps[result.steps.length - 1];
-    const nextIds = new Set(result.scene.objects.map((object) => object.id));
-    hiddenObjectIds = new Set([...hiddenObjectIds].filter((id) => nextIds.has(id)));
-    if (lastStep?.objectId && nextIds.has(lastStep.objectId)) {
-      selectedObjectId = lastStep.objectId;
-      if (!(actor === "user" && commandName === "rename" && activeInspectorTab === "scene")) {
-        activeInspectorTab = "properties";
+    const projectId = activeDesignId;
+    const result = activeEngine.execute(input);
+    const commandName = operationCommandName(input);
+    if (commandName === "capture_views") {
+      if (!result.ok) {
+        addActivity(commandName, actor, false);
+        commandConsoleFeedback = result.error.message;
+        render();
+        return result;
       }
-    } else if (selectedObjectId && !nextIds.has(selectedObjectId)) {
-      selectedObjectId = null;
+      const request = captureViewsSchema.parse(input);
+      captureResult = null;
+      captureError = "";
+      capturePending = true;
+      commandConsoleFeedback = t("capturePending");
+      render();
+      await performCaptureViews(request, projectId, actor);
+      return result;
     }
-    commandConsoleFeedback = actor === "console" ? t("commandSucceeded") : "";
-    persistActiveDesign();
-  } else {
-    commandConsoleFeedback = result.error.message;
-  }
-  render();
-  return result;
+    if (commandName === "compare_to_reference") {
+      if (!result.ok) {
+        addActivity(commandName, actor, false);
+        commandConsoleFeedback = result.error.message;
+        render();
+        return result;
+      }
+      const request = compareToReferenceSchema.parse(input);
+      const requestId = ++referenceComparisonRequestId;
+      referenceComparisonResult = null;
+      referenceComparisonError = "";
+      referenceComparisonPending = true;
+      commandConsoleFeedback = t("referenceComparePending");
+      render();
+      await performReferenceComparison(request, projectId, actor, requestId);
+      return result;
+    }
+    addActivity(commandName, actor, result.ok);
+    if (result.ok) {
+      captureResult = null;
+      captureError = "";
+      referenceComparisonRequestId += 1;
+      referenceComparisonResult = null;
+      referenceComparisonPending = false;
+      referenceComparisonError = "";
+      const lastStep = result.steps[result.steps.length - 1];
+      const nextIds = new Set(result.scene.objects.map((object) => object.id));
+      hiddenObjectIds = new Set([...hiddenObjectIds].filter((id) => nextIds.has(id)));
+      if (lastStep?.objectId && nextIds.has(lastStep.objectId)) {
+        selectedObjectId = lastStep.objectId;
+        if (!(actor === "user" && commandName === "rename" && activeInspectorTab === "scene")) {
+          activeInspectorTab = "properties";
+        }
+      } else if (selectedObjectId && !nextIds.has(selectedObjectId)) {
+        selectedObjectId = null;
+      }
+      commandConsoleFeedback = actor === "console" ? t("commandSucceeded") : "";
+      persistActiveDesign();
+    } else {
+      commandConsoleFeedback = result.error.message;
+    }
+    render();
+    return result;
+  });
 }
 
-function runHistoryAction(direction: "undo" | "redo"): void {
-  if (!activeEngine) return;
-  const result = direction === "undo" ? activeEngine.undo() : activeEngine.redo();
-  addActivity(direction, "user", result.ok);
-  if (!result.ok) {
-    commandConsoleFeedback = t("undoUnavailable");
-  } else {
-    referenceComparisonRequestId += 1;
-    referenceComparisonResult = null;
-    referenceComparisonPending = false;
-    referenceComparisonError = "";
-    const existing = new Set(result.scene.objects.map((object) => object.id));
-    hiddenObjectIds = new Set([...hiddenObjectIds].filter((id) => existing.has(id)));
-    if (selectedObjectId && !existing.has(selectedObjectId)) selectedObjectId = null;
-    persistActiveDesign();
-    commandConsoleFeedback = direction === "undo" ? t("undo") : t("redo");
-  }
-  render();
+function runHistoryAction(direction: "undo" | "redo", actor: "user" | "ai" = "user", expectedProjectId = activeDesignId): Promise<OperationResult | null> {
+  return enqueueEditorCommand(() => {
+    if (!activeEngine || !activeDesignId || activeDesignId !== expectedProjectId) return null;
+    const result = direction === "undo" ? activeEngine.undo() : activeEngine.redo();
+    addActivity(direction, actor, result.ok);
+    if (!result.ok) {
+      commandConsoleFeedback = t("undoUnavailable");
+    } else {
+      referenceComparisonRequestId += 1;
+      referenceComparisonResult = null;
+      referenceComparisonPending = false;
+      referenceComparisonError = "";
+      const existing = new Set(result.scene.objects.map((object) => object.id));
+      hiddenObjectIds = new Set([...hiddenObjectIds].filter((id) => existing.has(id)));
+      if (selectedObjectId && !existing.has(selectedObjectId)) selectedObjectId = null;
+      persistActiveDesign();
+      commandConsoleFeedback = actor === "ai" ? "" : direction === "undo" ? t("undo") : t("redo");
+    }
+    render();
+    return result;
+  });
 }
 
 function commitObjectPropertyChange(input: HTMLInputElement): void {
@@ -1745,7 +1930,7 @@ function renderSelectedProperties(project: Project): string {
 
 function renderActivityLog(): string {
   if (activityLog.length === 0) return `<p class="activity-empty">${t("activityEmpty")}</p>`;
-  return `<ol class="activity-list">${activityLog.map((entry) => `<li class="${entry.success ? "is-success" : "is-error"}"><code>${escapeHtml(entry.command)}</code><span>${entry.actor === "console" ? t("actorConsole") : t("actorUser")}</span><span class="activity-result">${entry.success ? "✓" : "!"}</span></li>`).join("")}</ol>`;
+  return `<ol class="activity-list">${activityLog.map((entry) => `<li class="${entry.success ? "is-success" : "is-error"}"><code>${escapeHtml(entry.command)}</code><span>${entry.actor === "ai" ? "AI" : entry.actor === "console" ? t("actorConsole") : t("actorUser")}</span><span class="activity-result">${entry.success ? "✓" : "!"}</span></li>`).join("")}</ol>`;
 }
 
 function renderReferenceComparison(): string {
@@ -2267,6 +2452,7 @@ function renderDesignScreen(project: Project): string {
             <div class="design-actions-menu" id="design-actions-menu" role="group" aria-label="${t("moreTools")}" ${moreToolsOpen ? "" : "hidden"}>
               <button class="toolbar-action-button" type="button" data-action="export-glb">${t("exportGlb")}</button>
               <button class="toolbar-action-button" type="button" data-action="import-glb">${t("importGlb")}</button>
+              <button class="toolbar-action-button" type="button" data-action="open-ai-bridge-settings">${bridgeT("bridgeAction")}</button>
               <button class="toolbar-action-button" type="button" data-action="open-command-console">${t("openCommandConsole")}</button>
               <button class="toolbar-action-button" type="button" data-action="open-reference-panel">${t("referenceAction")}</button>
             </div>
@@ -2318,6 +2504,7 @@ function renderSettingsPanel(route: Route): string {
         <div class="settings-content">
           <section class="settings-section" aria-labelledby="theme-heading"><h3 id="theme-heading">${t("theme")}</h3><div class="theme-options" role="group" aria-label="${t("theme")}">${themeIds.map((theme) => `<button class="theme-option ${activeTheme === theme ? "is-active" : ""}" type="button" data-action="set-theme" data-theme="${theme}" aria-pressed="${activeTheme === theme}"><span class="theme-swatch swatch-${theme}" aria-hidden="true"></span><span>${themeNames[activeLocale][theme]}</span>${activeTheme === theme ? `<span class="theme-check">${icons.check}</span>` : ""}</button>`).join("")}</div></section>
           <section class="settings-section" aria-labelledby="language-heading"><h3 id="language-heading">${t("language")}</h3><div class="segmented-options" role="group" aria-label="${t("language")}"><button type="button" data-action="set-locale" data-locale="ar" aria-pressed="${activeLocale === "ar"}">${t("arabic")}</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="${activeLocale === "en"}">${t("english")}</button></div></section>
+          ${renderAiBridgeSettingsSection(route)}
           ${renderConverterServiceSection()}
           ${renderInstallSection()}
           ${renderFullscreenSection()}
@@ -2328,6 +2515,44 @@ function renderSettingsPanel(route: Route): string {
         </div>
       </section>
     </div>`;
+}
+
+function formatAiBridgeExpiry(expiresAt: number): string {
+  return new Intl.DateTimeFormat(activeLocale === "ar" ? "ar-EG" : "en-US", { dateStyle: "medium", timeStyle: "short", numberingSystem: "latn" }).format(new Date(expiresAt));
+}
+
+function renderAiBridgeActivity(): string {
+  if (aiBridgeStatus.activity.length === 0) return `<p class="ai-bridge-empty">${bridgeT("bridgeNoActivity")}</p>`;
+  return `<ol class="ai-bridge-activity-list">${aiBridgeStatus.activity.slice(0, 5).map((item) => {
+    const time = new Date(Number.isFinite(item.at) ? item.at : 0);
+    return `<li class="${item.success ? "is-success" : "is-error"}"><code>${escapeHtml(item.operation)}</code><time datetime="${time.toISOString()}">${escapeHtml(time.toLocaleTimeString(activeLocale === "ar" ? "ar-EG" : "en-US", { hour: "2-digit", minute: "2-digit", numberingSystem: "latn" }))}</time><span>${item.success ? bridgeT("bridgeSucceeded") : bridgeT("bridgeFailed")}</span></li>`;
+  }).join("")}</ol>`;
+}
+
+function renderAiBridgeSettingsSection(route: Route): string {
+  const hasActiveDesign = hasReadyAiBridgeDesign(route);
+  const session = aiBridgeSession;
+  const secretUrl = session ? aiBridgeClient.getMcpUrl(session) : "";
+  const bearerEndpoint = session ? `${DEFAULT_BRIDGE_ORIGIN}/mcp/${session.id}` : "";
+  const statusClass = aiBridgeConnectionState === "connected" ? "is-connected" : aiBridgeConnectionState === "connecting" ? "is-connecting" : "is-disconnected";
+  const statusText = aiBridgeConnectionState === "connected"
+    ? bridgeT("bridgeStatusConnected")
+    : aiBridgeConnectionState === "connecting" ? bridgeT("bridgeStatusConnecting") : bridgeT("bridgeStatusDisconnected");
+  const aiText = aiBridgeRequestCount > 0 || aiBridgeStatus.aiActive ? bridgeT("bridgeAiActive") : bridgeT("bridgeAiIdle");
+  const notice = aiBridgeNotice ? bridgeT(aiBridgeNotice) : aiBridgeAutoRenewing ? bridgeT("bridgeAutoRenewing") : "";
+  const controls = session
+    ? `<div class="ai-bridge-session-controls">
+        <dl class="ai-bridge-session-info"><div><dt>${bridgeT("bridgeExpires")}</dt><dd><time datetime="${new Date(session.expiresAt).toISOString()}">${escapeHtml(formatAiBridgeExpiry(session.expiresAt))}</time></dd></div></dl>
+        <p class="ai-bridge-auto-renew">${bridgeT("bridgeAutoRenew")}</p>
+        <div class="ai-bridge-secret-block"><p>${bridgeT("bridgeLinkLabel")}</p>${aiBridgeRevealLink ? `<code class="ai-bridge-secret-value" dir="ltr">${escapeHtml(secretUrl)}</code>` : `<p class="ai-bridge-secret-hidden" aria-live="polite">${bridgeT("bridgeShowLink")}</p>`}<div class="ai-bridge-button-row"><button class="button-secondary" type="button" data-action="toggle-ai-bridge-link">${aiBridgeRevealLink ? bridgeT("bridgeHideLink") : bridgeT("bridgeShowLink")}</button><button class="button-secondary" type="button" data-action="copy-ai-bridge-url">${bridgeT("bridgeCopyLink")}</button></div></div>
+        <div class="ai-bridge-secret-block"><button class="button-secondary" type="button" data-action="toggle-ai-bridge-bearer">${aiBridgeRevealBearer ? bridgeT("bridgeHideHeader") : bridgeT("bridgeShowHeader")}</button>${aiBridgeRevealBearer ? `<p>${bridgeT("bridgeEndpointLabel")}</p><code class="ai-bridge-secret-value" dir="ltr">${escapeHtml(bearerEndpoint)}</code><button class="button-secondary" type="button" data-action="copy-ai-bridge-endpoint">${bridgeT("bridgeCopyEndpoint")}</button><p>${bridgeT("bridgeHeaderLabel")}</p><code class="ai-bridge-secret-value" dir="ltr">Authorization: Bearer ${escapeHtml(session.secret)}</code><button class="button-secondary" type="button" data-action="copy-ai-bridge-header">${bridgeT("bridgeCopyHeader")}</button>` : ""}</div>
+        <p class="ai-bridge-warning" role="note">${bridgeT("bridgeWarning")}</p>
+        <p class="ai-bridge-hint">${bridgeT("bridgeClientHint")}</p>
+        <div class="ai-bridge-button-row"><button class="button-secondary" type="button" data-action="renew-ai-bridge-session" ${aiBridgeBusy ? "disabled" : ""}>${bridgeT("bridgeRenew")}</button><button class="button-danger" type="button" data-action="revoke-ai-bridge-session" ${aiBridgeBusy ? "disabled" : ""}>${bridgeT("bridgeRevoke")}</button></div>
+        <h4>${bridgeT("bridgeActivity")}</h4><div id="ai-bridge-activity">${renderAiBridgeActivity()}</div>
+      </div>`
+    : `<p class="ai-bridge-hint">${bridgeT("bridgeDescription")}</p>${!hasActiveDesign ? `<p class="ai-bridge-open-design">${bridgeT("bridgeOpenDesign")}</p>` : ""}<button class="button-primary" type="button" data-action="create-ai-bridge-session" ${aiBridgeBusy || !hasActiveDesign ? "disabled" : ""}>${aiBridgeBusy ? bridgeT("bridgeBusy") : bridgeT("bridgeCreate")}</button>`;
+  return `<section class="settings-section ai-bridge-section" aria-labelledby="ai-bridge-heading"><div class="ai-bridge-heading-row"><div><h3 id="ai-bridge-heading">${bridgeT("bridgeTitle")}</h3><p class="ai-bridge-status ${statusClass}" id="ai-bridge-connection-status" role="status">${statusText}</p><p class="ai-bridge-ai-status" id="ai-bridge-ai-status" role="status">${aiText}</p></div><button class="button-secondary" type="button" data-action="toggle-ai-bridge" aria-expanded="${aiBridgeExpanded}" aria-label="${aiBridgeExpanded ? bridgeT("bridgeCollapse") : bridgeT("bridgeExpand")}">${aiBridgeExpanded ? bridgeT("bridgeCollapse") : bridgeT("bridgeManage")}</button></div>${aiBridgeExpanded ? `<div class="ai-bridge-controls">${controls}<p class="ai-bridge-notice" id="ai-bridge-notice" role="status" aria-live="polite">${escapeHtml(notice)}</p><a class="ai-bridge-help" href="/ai/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${bridgeT("bridgeHelp")}</a></div>` : ""}</section>`;
 }
 
 function getElementSelector(element: Element): string {
@@ -2529,6 +2754,36 @@ app.addEventListener("click", (event: MouseEvent) => {
     setSettingsOpen(true);
     render();
     focusAfterRender('[data-action="close-settings"]');
+  } else if (action === "open-ai-bridge-settings") {
+    moreToolsOpen = false;
+    aiBridgeExpanded = true;
+    setSettingsOpen(true);
+    render();
+    focusAfterRender("#ai-bridge-heading");
+  } else if (action === "toggle-ai-bridge") {
+    aiBridgeExpanded = !aiBridgeExpanded;
+    render();
+    if (aiBridgeExpanded) void refreshAiBridgeStatus();
+  } else if (action === "create-ai-bridge-session") {
+    void createAiBridgeSession();
+  } else if (action === "toggle-ai-bridge-link") {
+    aiBridgeRevealLink = !aiBridgeRevealLink;
+    render();
+    focusAfterRender('[data-action="toggle-ai-bridge-link"]');
+  } else if (action === "toggle-ai-bridge-bearer") {
+    aiBridgeRevealBearer = !aiBridgeRevealBearer;
+    render();
+    focusAfterRender('[data-action="toggle-ai-bridge-bearer"]');
+  } else if (action === "copy-ai-bridge-url" && aiBridgeSession) {
+    void copyAiBridgeText(aiBridgeClient.getMcpUrl(aiBridgeSession));
+  } else if (action === "copy-ai-bridge-endpoint" && aiBridgeSession) {
+    void copyAiBridgeText(`${DEFAULT_BRIDGE_ORIGIN}/mcp/${aiBridgeSession.id}`);
+  } else if (action === "copy-ai-bridge-header" && aiBridgeSession) {
+    void copyAiBridgeText(`Authorization: Bearer ${aiBridgeSession.secret}`);
+  } else if (action === "renew-ai-bridge-session") {
+    void renewAiBridgeSession(false);
+  } else if (action === "revoke-ai-bridge-session") {
+    void revokeAiBridgeSession();
   } else if (action === "toggle-fullscreen") {
     void toggleFullscreen();
   } else if (action === "toggle-more-tools") {
@@ -3152,9 +3407,361 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
   }
 });
 
+function aiBridgeConnectionText(): string {
+  if (aiBridgeConnectionState === "connected") return bridgeT("bridgeStatusConnected");
+  if (aiBridgeConnectionState === "connecting") return bridgeT("bridgeStatusConnecting");
+  return bridgeT("bridgeStatusDisconnected");
+}
+
+function updateAiBridgeStatusDom(): void {
+  const connection = app?.querySelector<HTMLElement>("#ai-bridge-connection-status");
+  if (connection) {
+    connection.textContent = aiBridgeConnectionText();
+    connection.className = `ai-bridge-status ${aiBridgeConnectionState === "connected" ? "is-connected" : aiBridgeConnectionState === "connecting" ? "is-connecting" : "is-disconnected"}`;
+  }
+  const aiStatus = app?.querySelector<HTMLElement>("#ai-bridge-ai-status");
+  if (aiStatus) aiStatus.textContent = aiBridgeRequestCount > 0 || aiBridgeStatus.aiActive ? bridgeT("bridgeAiActive") : bridgeT("bridgeAiIdle");
+  const notice = app?.querySelector<HTMLElement>("#ai-bridge-notice");
+  if (notice) notice.textContent = aiBridgeNotice ? bridgeT(aiBridgeNotice) : aiBridgeAutoRenewing ? bridgeT("bridgeAutoRenewing") : "";
+  const activity = app?.querySelector<HTMLElement>("#ai-bridge-activity");
+  if (activity) activity.innerHTML = renderAiBridgeActivity();
+}
+
+function hasReadyAiBridgeDesign(route = getRoute()): boolean {
+  return aiBridgeViewportReady && route.kind === "design" && route.id === activeDesignId
+    && activeEngine !== null && designLoadInProgress !== route.id && getProject(route.id) !== undefined;
+}
+
+function canConnectAiBridge(route = getRoute()): boolean {
+  return aiBridgeSession !== null && hasReadyAiBridgeDesign(route);
+}
+
+function syncAiBridgeConnectionForRoute(route = getRoute()): void {
+  if (!aiBridgeSession || !canConnectAiBridge(route)) {
+    if (aiBridgeConnectionSessionId !== null) {
+      aiBridgeClient.disconnect();
+      aiBridgeConnectionSessionId = null;
+    }
+    aiBridgeStatus = { ...aiBridgeStatus, browserConnected: false };
+    updateAiBridgeStatusDom();
+    return;
+  }
+  if (aiBridgeConnectionSessionId === aiBridgeSession.id) return;
+  aiBridgeConnectionSessionId = aiBridgeSession.id;
+  aiBridgeClient.connect(aiBridgeSession, handleAiBridgeRequest, (state) => {
+    aiBridgeConnectionState = state;
+    aiBridgeStatus = { ...aiBridgeStatus, browserConnected: state === "connected" };
+    updateAiBridgeStatusDom();
+  });
+}
+
+function scheduleAiBridgeAutoRenew(): void {
+  if (aiBridgeRenewTimer !== null) window.clearTimeout(aiBridgeRenewTimer);
+  aiBridgeRenewTimer = null;
+  if (!aiBridgeSession) return;
+  const delay = Math.max(0, aiBridgeSession.expiresAt - Date.now() + 250);
+  aiBridgeRenewTimer = window.setTimeout(() => {
+    aiBridgeRenewTimer = null;
+    void renewAiBridgeSession(true);
+  }, delay);
+}
+
+async function refreshAiBridgeStatus(): Promise<void> {
+  const session = aiBridgeSession;
+  if (!session || aiBridgeBusy || aiBridgeAutoRenewing) return;
+  try {
+    const status = await aiBridgeClient.getStatus(session);
+    if (aiBridgeSession?.id !== session.id) return;
+    aiBridgeStatus = status;
+    updateAiBridgeStatusDom();
+  } catch {
+    if (aiBridgeExpanded && !aiBridgeNotice) aiBridgeNotice = "bridgeStatusFailed";
+    updateAiBridgeStatusDom();
+  }
+}
+
+async function createAiBridgeSession(): Promise<void> {
+  if (aiBridgeBusy || aiBridgeSession) return;
+  if (!hasReadyAiBridgeDesign()) {
+    aiBridgeNotice = "bridgeOpenDesign";
+    updateAiBridgeStatusDom();
+    return;
+  }
+  aiBridgeBusy = true;
+  aiBridgeNotice = null;
+  render();
+  try {
+    const session = await aiBridgeClient.createSession();
+    aiBridgeSession = session;
+    aiBridgeStatus = { browserConnected: false, aiActive: false, activity: [] };
+    if (!persistAiBridgeSession(session)) aiBridgeNotice = "bridgeStorageWarning";
+    scheduleAiBridgeAutoRenew();
+    aiBridgeExpanded = true;
+  } catch {
+    aiBridgeNotice = "bridgeCreateFailed";
+  } finally {
+    aiBridgeBusy = false;
+    render();
+    void refreshAiBridgeStatus();
+  }
+}
+
+async function renewAiBridgeSession(automatic = false): Promise<void> {
+  const session = aiBridgeSession;
+  if (!session) return;
+  if (aiBridgeBusy || aiBridgeAutoRenewing) {
+    if (automatic) aiBridgeRenewTimer = window.setTimeout(() => { aiBridgeRenewTimer = null; void renewAiBridgeSession(true); }, 1_000);
+    return;
+  }
+  if (automatic) {
+    aiBridgeAutoRenewing = true;
+    aiBridgeNotice = null;
+    updateAiBridgeStatusDom();
+  } else {
+    aiBridgeBusy = true;
+    aiBridgeNotice = null;
+    render();
+  }
+  try {
+    const renewed = await aiBridgeClient.renew(session, session.ttlHours);
+    if (aiBridgeSession?.id !== session.id) return;
+    aiBridgeSession = renewed;
+    if (!persistAiBridgeSession(renewed)) aiBridgeNotice = "bridgeStorageWarning";
+    else if (automatic) aiBridgeNotice = "bridgeAutoRenewed";
+    if (aiBridgeConnectionSessionId === renewed.id) {
+      aiBridgeConnectionSessionId = null;
+      syncAiBridgeConnectionForRoute();
+    }
+    scheduleAiBridgeAutoRenew();
+  } catch {
+    aiBridgeNotice = automatic ? "bridgeAutoRenewFailed" : "bridgeRenewFailed";
+    if (automatic) aiBridgeRenewTimer = window.setTimeout(() => { aiBridgeRenewTimer = null; void renewAiBridgeSession(true); }, 60_000);
+  } finally {
+    aiBridgeBusy = false;
+    aiBridgeAutoRenewing = false;
+    if (aiBridgeExpanded) render();
+    else updateAiBridgeStatusDom();
+    void refreshAiBridgeStatus();
+  }
+}
+
+async function revokeAiBridgeSession(): Promise<void> {
+  const session = aiBridgeSession;
+  if (!session || aiBridgeBusy || aiBridgeAutoRenewing) return;
+  aiBridgeBusy = true;
+  aiBridgeNotice = null;
+  render();
+  try {
+    await aiBridgeClient.revoke(session);
+    aiBridgeConnectionSessionId = null;
+    aiBridgeSession = null;
+    aiBridgeStatus = { browserConnected: false, aiActive: false, activity: [] };
+    aiBridgeRevealLink = false;
+    aiBridgeRevealBearer = false;
+    if (aiBridgeRenewTimer !== null) window.clearTimeout(aiBridgeRenewTimer);
+    aiBridgeRenewTimer = null;
+    persistAiBridgeSession(null);
+    aiBridgeNotice = "bridgeRevoked";
+  } catch {
+    aiBridgeNotice = "bridgeRevokeFailed";
+  } finally {
+    aiBridgeBusy = false;
+    render();
+  }
+}
+
+async function copyAiBridgeText(value: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(value);
+    aiBridgeNotice = "bridgeCopied";
+  } catch {
+    const textarea = document.createElement("textarea");
+    textarea.value = value;
+    textarea.setAttribute("readonly", "");
+    textarea.className = "debug-copy-fallback";
+    document.body.append(textarea);
+    textarea.select();
+    const copied = document.execCommand("copy");
+    textarea.remove();
+    aiBridgeNotice = copied ? "bridgeCopied" : "bridgeCopyFailed";
+  }
+  updateAiBridgeStatusDom();
+}
+
+function isPrivateOrLocalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")
+    || host === "::" || host === "::1" || host.startsWith("::ffff:") || /^fe[89ab][0-9a-f]:/.test(host)
+    || /^(?:fc|fd)[0-9a-f]{2}:/.test(host)) return true;
+  const parts = host.split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return false;
+  const [first, second] = parts.map(Number);
+  return first === 0 || first === 10 || first === 127 || first >= 224 || first === 169 && second === 254
+    || first === 192 && second === 168 || first === 172 && second >= 16 && second <= 31
+    || first === 100 && second >= 64 && second <= 127;
+}
+
+async function importGlbForAi(input: unknown, projectId: string): Promise<unknown> {
+  const parsed = mcpImportGlbSchema.safeParse(input);
+  if (!parsed.success) throw new Error("Invalid GLB request.");
+  const project = getProject(projectId);
+  if (!project || !activeEngine || activeDesignId !== projectId || designLoadInProgress === projectId) throw new Error("Active design is unavailable.");
+  const requestedUrl = new URL(parsed.data.url);
+  if (requestedUrl.protocol !== "https:" || requestedUrl.username || requestedUrl.password || isPrivateOrLocalHost(requestedUrl.hostname)) throw new Error("GLB source is not allowed.");
+  const response = await fetch(requestedUrl.href, { mode: "cors", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" });
+  if (requestedUrl.protocol !== "https:" || isPrivateOrLocalHost(requestedUrl.hostname)) throw new Error("GLB source is not allowed.");
+  if (!response.ok) throw new Error("Remote GLB request failed.");
+  const blob = await readBoundedRemoteGlb(response, project.level);
+  const viewport = await loadViewportModule();
+  const renderer = viewport.getDesignWebGLRenderer();
+  if (!renderer) throw new Error("The local renderer is unavailable.");
+  const importer = await import("./glb-import");
+  let prepared: GlbPreparationResult | null = null;
+  let assetId = "";
+  let committed = false;
+  try {
+    prepared = await importer.prepareGlbImport(blob, {
+      level: project.level,
+      currentSceneTriangles: activeEngine.getSummary().sceneTriangles,
+      maxDimensionMeters: parsed.data.maxDimensionMeters,
+      optimize: parsed.data.optimize,
+      renderer,
+      resourceBaseUrl: new URL(".", requestedUrl.href).href,
+    });
+    if (!prepared.accepted || activeDesignId !== projectId) throw new Error("GLB failed the active design limits.");
+    assetId = typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `asset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const safeSourceUrl = `${requestedUrl.origin}${requestedUrl.pathname}`;
+    const source: ImportSource = { kind: "url", url: safeSourceUrl };
+    const pathPart = requestedUrl.pathname.split("/").filter(Boolean).at(-1) ?? "Imported model";
+    let fromUrl = pathPart;
+    try { fromUrl = decodeURIComponent(pathPart); } catch { /* keep the encoded filename */ }
+    fromUrl = fromUrl.replace(/\.glb$/i, "");
+    const displayName = (parsed.data.name ?? fromUrl).replace(/[^\p{L}\p{N} _.-]+/gu, "_").trim().slice(0, 60) || "Imported model";
+    const asset: StoredGlbAsset = {
+      projectId,
+      assetId,
+      fileName: `${displayName}.glb`,
+      sourceKind: "url",
+      sourceLabel: safeSourceUrl,
+      original: prepared.original,
+      optimized: prepared.optimized,
+      analysis: prepared.analysis,
+      savedAt: new Date().toISOString(),
+    };
+    await writeStoredAsset(asset);
+    const result = await runEditorCommand({
+      command: "import_glb",
+      assetId,
+      name: displayName,
+      source,
+      triangles: prepared.analysis.triangles,
+      meshCount: prepared.analysis.meshes,
+      fileSizeBytes: prepared.analysis.originalBytes,
+      optimizedFileSizeBytes: prepared.analysis.optimizedBytes,
+      imageCount: prepared.analysis.imageCount,
+      missingMaterialCount: prepared.analysis.missingMaterialCount,
+      optimize: parsed.data.optimize,
+      maxDimensionMeters: parsed.data.maxDimensionMeters,
+    }, "ai", projectId);
+    if (!result?.ok) throw new Error("The engine rejected the GLB import.");
+    committed = true;
+    if (activeDesignId === projectId) {
+      storedGlbAssets = [...storedGlbAssets.filter((item) => item.assetId !== assetId), asset];
+      render();
+    }
+    return {
+      imported: true,
+      objectId: result.steps[result.steps.length - 1]?.objectId ?? assetId,
+      name: displayName,
+      triangles: prepared.analysis.triangles,
+      meshes: prepared.analysis.meshes,
+      optimizedBytes: prepared.analysis.optimizedBytes,
+      summary: result.summary,
+    };
+  } finally {
+    if (prepared) importer.disposePreparedGlb(prepared);
+    if (!committed && assetId) await deleteStoredAsset(projectId, assetId).catch(() => undefined);
+  }
+}
+
+async function handleAiBridgeRequest(request: BrowserRequest): Promise<unknown> {
+  const route = getRoute();
+  if (route.kind !== "design" || route.id !== activeDesignId || !activeEngine || !aiBridgeViewportReady || designLoadInProgress === activeDesignId || !activeDesignId) throw new Error("Open a fully loaded design first.");
+  const projectId = activeDesignId;
+  aiBridgeRequestCount += 1;
+  updateAiBridgeStatusDom();
+  try {
+    if (request.operation === "get_environment") {
+      return await enqueueEditorCommand(() => {
+        if (!activeEngine || activeDesignId !== projectId) throw new Error("Design changed.");
+        return activeEngine.getEnvironment("mcp");
+      });
+    }
+    if (request.operation === "get_scene") {
+      return await enqueueEditorCommand(() => {
+        if (!activeEngine || activeDesignId !== projectId) throw new Error("Design changed.");
+        return { scene: activeEngine.getScene(), summary: activeEngine.getSummary() };
+      });
+    }
+    if (request.operation === "execute_commands") {
+      const input = executeCommandsInputSchema.safeParse(request.input ?? {});
+      if (!input.success) throw new Error("Invalid command batch.");
+      const result = await runEditorCommand({ command: "batch", commands: input.data.commands }, "ai", projectId);
+      if (!result?.ok) throw new Error("The engine rejected the command batch.");
+      return result;
+    }
+    if (request.operation === "undo" || request.operation === "redo") {
+      const result = await runHistoryAction(request.operation, "ai", projectId);
+      if (!result?.ok) throw new Error("No history action is available.");
+      return result;
+    }
+    if (request.operation === "capture_views") {
+      const input = mcpCaptureViewsSchema.safeParse(request.input ?? {});
+      if (!input.success) throw new Error("Invalid capture request.");
+      const result = await runEditorCommand({ command: "capture_views", ...input.data }, "ai", projectId);
+      if (!result?.ok || !captureResult) throw new Error("Capture failed.");
+      return captureResult;
+    }
+    if (request.operation === "compare_to_reference") {
+      const input = mcpCompareToReferenceSchema.safeParse(request.input ?? {});
+      if (!input.success) throw new Error("Invalid comparison request.");
+      const result = await runEditorCommand({ command: "compare_to_reference", ...input.data }, "ai", projectId);
+      if (!result?.ok || !referenceComparisonResult) throw new Error("Comparison failed.");
+      return referenceComparisonResult;
+    }
+    if (request.operation === "import_glb") return await importGlbForAi(request.input, projectId);
+    throw new Error("Unsupported bridge operation.");
+  } finally {
+    aiBridgeRequestCount = Math.max(0, aiBridgeRequestCount - 1);
+    updateAiBridgeStatusDom();
+    window.setTimeout(() => { void refreshAiBridgeStatus(); }, 250);
+  }
+}
+
 if (!window.location.hash || window.location.hash === "#") {
   window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/projects`);
 }
 
 render();
 initializePwa();
+if (aiBridgeSession) {
+  scheduleAiBridgeAutoRenew();
+  void refreshAiBridgeStatus();
+}
+if (aiBridgeStatusTimer !== null) window.clearInterval(aiBridgeStatusTimer);
+aiBridgeStatusTimer = window.setInterval(() => { void refreshAiBridgeStatus(); }, 5_000);
+window.addEventListener("online", () => {
+  syncAiBridgeConnectionForRoute();
+  void refreshAiBridgeStatus();
+});
+window.addEventListener("pagehide", () => {
+  if (aiBridgeStatusTimer !== null) window.clearInterval(aiBridgeStatusTimer);
+  aiBridgeStatusTimer = null;
+  aiBridgeClient.disconnect();
+  aiBridgeConnectionSessionId = null;
+});
+window.addEventListener("pageshow", () => {
+  if (aiBridgeStatusTimer === null) aiBridgeStatusTimer = window.setInterval(() => { void refreshAiBridgeStatus(); }, 5_000);
+  syncAiBridgeConnectionForRoute();
+  if (aiBridgeSession) void refreshAiBridgeStatus();
+});
