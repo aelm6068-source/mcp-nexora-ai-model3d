@@ -67,8 +67,8 @@
 اكتملت F (`stage-5b`) وG (`stage-6a`) وH (`stage-6b`) على `main` ضمن الطابور المصرح به؛ دُفع commit H والوسم إلى GitHub. لم يبدأ أي مزوّد 3D أو MCP إضافي أو Workers أو تسجيل Google.
 
 - **F:** commit [`f879e50`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/f879e50)، الوسم [`stage-5b`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-5b)، والمعاينة الناجحة https://ac67e47a.mcp-nexora-ai-model3d.pages.dev.
-- **G:** commit [`c1fdcbb`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/c1fdcbb)، الوسم [`stage-6a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-6a). فشلت محاولة النشر الوحيدة أثناء رفع الملفات عند 14/37 (`Failed to upload files`) ولم تُكرر؛ آخر معاينة ناجحة بقيت معاينة F.
-- **H:** commit [`daa930a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/daa930a)، والوسم [`stage-6b`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-6b). نجح نشر المرحلة: https://201c0527.mcp-nexora-ai-model3d.pages.dev. تبقى المحاولة النهائية الوحيدة.
+- **G:** commit [`c1fdcbb`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/c1fdcbb)، الوسم [`stage-6a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-6a). فشلت محاولة النشر الوحيدة أثناء رفع الملفات عند 14/37 (`Failed to upload files`) ولم تُكرر؛ نُشرت H والمحاولة النهائية لاحقًا بنجاح.
+- **H:** commit [`daa930a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/daa930a)، والوسم [`stage-6b`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-6b). نجح نشر H على https://201c0527.mcp-nexora-ai-model3d.pages.dev، كما نجحت المحاولة النهائية على https://e879470c.mcp-nexora-ai-model3d.pages.dev؛ كلا الرابطين أعاد HTTP 200.
 
 ## سجل تاريخي — توقف E قبل استكمالها ضمن F — 2026-12-10
 
@@ -125,6 +125,6 @@
 
 **الالتزام والوسم:** [`daa930a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/daa930a)، [`stage-6b`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-6b). دُفع `main` والوسم إلى GitHub.
 
-**النشر:** نجحت محاولة H الوحيدة عبر Wrangler `4.172.0` على https://201c0527.mcp-nexora-ai-model3d.pages.dev، واستجاب الرابط بـHTTP 200. تبقى محاولة نشر نهائية واحدة في نهاية الطابور.
+**النشر:** نجحت محاولة H الوحيدة عبر Wrangler `4.172.0` على https://201c0527.mcp-nexora-ai-model3d.pages.dev واستجاب الرابط بـHTTP 200. ثم نجحت المحاولة النهائية الوحيدة للطابور على https://e879470c.mcp-nexora-ai-model3d.pages.dev واستجاب الرابط بـHTTP 200؛ هذه هي أحدث معاينة.
 
 **المشكلات المعروفة:** لم يُختبر الأداء على هاتف Redmi 14C فعلي؛ قد تختلف الذاكرة والأداء على الجهاز الحقيقي عن محاكاة Chromium.
