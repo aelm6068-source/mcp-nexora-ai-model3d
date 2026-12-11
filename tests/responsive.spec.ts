@@ -204,7 +204,7 @@ for (const viewport of viewports) {
 
           await page.goto("/#/docs");
           await expect(page.locator(".screen-command-docs")).toBeVisible();
-          await expect(page.locator(".command-doc-card")).toHaveCount(9);
+          await expect(page.locator(".command-doc-card")).toHaveCount(10);
           await expect(page.locator(".command-docs-title")).toHaveText(locale === "ar" ? "توثيق محرك الأوامر" : "Command engine documentation");
           await expectNoHorizontalPageOverflow(page);
           await expectContainedLayout(page);
@@ -268,6 +268,22 @@ for (const viewport of viewports) {
           expect(importPanel.right).toBeLessThanOrEqual(viewport.width + 1);
           expect(importPanel.scrollWidth).toBeLessThanOrEqual(importPanel.clientWidth + 1);
           await page.locator('[data-action="close-glb-import"]').first().click();
+
+          await openSecondaryAction(page, "export-glb");
+          const exportGeometry = await page.locator(".export-panel").evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const style = getComputedStyle(element);
+            return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, scrollWidth: element.scrollWidth, clientWidth: element.clientWidth, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight, overflowY: style.overflowY };
+          });
+          expect(exportGeometry.left).toBeGreaterThanOrEqual(-1);
+          expect(exportGeometry.right).toBeLessThanOrEqual(viewport.width + 1);
+          expect(exportGeometry.top).toBeGreaterThanOrEqual(-1);
+          expect(exportGeometry.bottom).toBeLessThanOrEqual(viewport.height + 1);
+          expect(exportGeometry.scrollWidth).toBeLessThanOrEqual(exportGeometry.clientWidth + 1);
+          expect(exportGeometry.overflowY).toBe("auto");
+          await expect(page.locator("#export-format")).toBeVisible();
+          await expect(page.locator("#export-name")).toBeVisible();
+          await page.locator('[data-action="close-export"]').click();
 
           const sceneTab = page.locator('[data-action="select-inspector"][data-tab="scene"]');
           if (viewport.width < 1024) await sceneTab.click();

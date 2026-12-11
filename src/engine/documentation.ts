@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { addPrimitiveSchema, batchCommandSchema, captureViewsSchema, deleteSchema, duplicateSchema, importGlbSchema, renameSchema, setMaterialSchema, setTransformSchema } from "./schemas";
+import { addPrimitiveSchema, batchCommandSchema, captureViewsSchema, deleteSchema, duplicateSchema, exportSchema, importGlbSchema, renameSchema, setMaterialSchema, setTransformSchema } from "./schemas";
 import type { ExecutionMode } from "./engine";
 
 interface CommandDefinition {
@@ -59,6 +59,12 @@ const definitions: readonly CommandDefinition[] = [
     example: { command: "capture_views", object_id: "main-cube", views: ["front", "back", "three_quarter"], width: 512, height: 512, format: "png", contact_sheet: true },
   },
   {
+    name: "export",
+    description: { ar: "تحديد تصدير محلي إلى GLB أو glTF أو OBJ/MTL أو STL أو PLY، أو تحويل بعيد إلى FBX عند إعداد خدمة التحويل.", en: "Request a local GLB, glTF, OBJ/MTL, STL, or PLY export, or a remote FBX conversion when a converter service is configured." },
+    schema: exportSchema,
+    example: { command: "export", format: "glb", name: "model", axes: "Y-up", unit: "m", include_materials: true },
+  },
+  {
     name: "batch",
     description: { ar: "تنفيذ من 1 إلى 100 أمر متتابعًا كمعاملة ذرية؛ يُلغى الجميع عند فشل أي أمر.", en: "Run 1–100 sequential commands atomically; all changes roll back if any command fails." },
     schema: batchCommandSchema,
@@ -94,6 +100,6 @@ export function getEnvironmentFunctionDocumentation(): EnvironmentFunctionDocume
     name: "get_environment",
     signature: "get_environment(engineOrScene, mode = \"local\")",
     modes: ["local", "guest", "mcp"],
-    returns: ["level", "limits", "counters", "availableCommands", "mode"],
+    returns: ["level", "limits", "counters", "availableCommands", "exportCapabilities", "mode"],
   };
 }

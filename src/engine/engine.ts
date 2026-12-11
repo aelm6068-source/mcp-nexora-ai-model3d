@@ -3,6 +3,8 @@ import { commandSchema, sceneStateSchema, type Material, type SceneObjectData, t
 import { COMMAND_NAMES, formatValidationError } from "./validation";
 
 export type ExecutionMode = "local" | "guest" | "mcp";
+export const LOCAL_EXPORT_FORMATS = ["glb", "gltf", "obj", "stl", "ply"] as const;
+export const REMOTE_EXPORT_FORMATS = ["fbx"] as const;
 
 export interface ObjectSummary {
   id: string;
@@ -32,6 +34,7 @@ export interface EnvironmentSnapshot {
     byPrimitive: Record<SceneObjectType, number>;
   };
   availableCommands: readonly string[];
+  exportCapabilities: { local: readonly string[]; remote: readonly string[] };
 }
 
 export interface EngineError {
@@ -330,6 +333,9 @@ export class CommandEngine {
         if (!imageCheck.ok) return { ok: false, error: limitError(imageCheck.failure) };
         return { ok: true, ...(command.object_id ? { objectId: command.object_id } : {}) };
       }
+      case "export": {
+        return { ok: true };
+      }
       case "delete": {
         const index = scene.objects.findIndex((object) => object.id === command.id);
         if (index < 0) return { ok: false, error: this.missingObject(command.id) };
@@ -397,6 +403,7 @@ export function get_environment(source: CommandEngine | SceneStateData, mode: Ex
         byPrimitive: { ...summary.byPrimitive },
     },
     availableCommands: [...COMMAND_NAMES],
+    exportCapabilities: { local: [...LOCAL_EXPORT_FORMATS], remote: [...REMOTE_EXPORT_FORMATS] },
   };
 }
 

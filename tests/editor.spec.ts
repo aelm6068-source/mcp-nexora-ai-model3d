@@ -255,6 +255,9 @@ test("editor selection, properties, rename, hide, delete/undo, IndexedDB restore
 
     const downloadPromise = page.waitForEvent("download");
     await openSecondaryAction(page, "export-glb");
+    await expect(page.locator(".export-panel")).toBeVisible();
+    await page.locator("#export-name").fill("nexora-scene");
+    await page.locator('#export-form button[type="submit"]').click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe("nexora-scene.glb");
     const downloadedPath = await download.path();
@@ -491,6 +494,161 @@ test("capture_views exports PNG and JPEG offscreen without moving the user camer
     await page.locator(`[data-action="confirm-delete"][data-project-id="${projectId}"]`).click();
     await expect(page.locator(".project-card")).toHaveCount(0);
     await expect.poll(async () => readStoredReference(page, projectId)).toBeNull();
+  } finally {
+    await context.close();
+  }
+});
+
+
+test("all local exporters generate files in Chromium with the selected format", async ({ browser }) => {
+  const context = await browser.newContext(browserOptions);
+  await context.addInitScript(() => localStorage.setItem("nexora-locale", "en"));
+  const page = await context.newPage();
+  const downloads: Array<{ name: string; path: string | null }> = [];
+  page.on("download", async (download) => downloads.push({ name: download.suggestedFilename(), path: await download.path() }));
+  try {
+    await createWeakProject(page, "Exporter format checks");
+    await openCommandConsole(page);
+    await runConsoleCommand(page, { command: "add_primitive", primitive: "cube", id: "export-cube", name: "Export Cube" });
+    await page.locator('[data-action="close-command-console"]').click();
+    await openSecondaryAction(page, "export-glb");
+    const cases = [
+      { format: "glb", names: ["case-glb.glb"] },
+      { format: "gltf", names: ["case-gltf.gltf"] },
+      { format: "obj", names: ["case-obj.mtl", "case-obj.obj"] },
+      { format: "stl", names: ["case-stl.stl"] },
+      { format: "ply", names: ["case-ply.ply"] },
+    ] as const;
+    for (const entry of cases) {
+      const before = downloads.length;
+      await page.locator("#export-format").selectOption(entry.format);
+      await page.locator("#export-name").fill(`case-${entry.format}`);
+      await page.locator('#export-form button[type="submit"]').click();
+      await expect(page.locator(".export-status")).toHaveText("Local export completed.", { timeout: 15_000 });
+      await expect.poll(() => downloads.length, { timeout: 5_000 }).toBe(before + entry.names.length);
+      const created = downloads.slice(before);
+      expect(created.map((item) => item.name).sort()).toEqual([...entry.names].sort());
+      for (const item of created) expect(item.path).not.toBeNull();
+      const byName = new Map(created.map((item) => [item.name, item.path!]));
+      if (entry.format === "glb") expect((await readFile(byName.get("case-glb.glb")!)).subarray(0, 4).toString("ascii")).toBe("glTF");
+      if (entry.format === "gltf") expect(JSON.parse(await readFile(byName.get("case-gltf.gltf")!, "utf8")).asset.version).toBe("2.0");
+      if (entry.format === "obj") {
+        const obj = await readFile(byName.get("case-obj.obj")!, "utf8");
+        const mtl = await readFile(byName.get("case-obj.mtl")!, "utf8");
+        expect(obj).toContain("mtllib case-obj.mtl");
+        expect(obj).toMatch(/^usemtl NexoraMaterial_\d+$/mu);
+        expect(mtl).toMatch(/^newmtl NexoraMaterial_\d+$/mu);
+      }
+      if (entry.format === "stl") expect((await readFile(byName.get("case-stl.stl")!)).byteLength).toBeGreaterThan(84);
+      if (entry.format === "ply") expect((await readFile(byName.get("case-ply.ply")!, "utf8")).startsWith("ply")).toBe(true);
+    }
+
+    const beforeUntexturedObj = downloads.length;
+    await page.locator("#export-format").selectOption("obj");
+    await page.locator("#export-name").fill("case-unmaterialed");
+    await page.locator("#export-materials").uncheck();
+    await page.locator('#export-form button[type="submit"]').click();
+    await expect(page.locator(".export-status")).toHaveText("Local export completed.");
+    await expect.poll(() => downloads.length, { timeout: 5_000 }).toBe(beforeUntexturedObj + 1);
+    expect(downloads.slice(beforeUntexturedObj).map((item) => item.name)).toEqual(["case-unmaterialed.obj"]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("converter URL setting persists locally and disables FBX when blank", async ({ browser }) => {
+  const context = await browser.newContext(browserOptions);
+  await context.addInitScript(() => localStorage.setItem("nexora-locale", "en"));
+  const page = await context.newPage();
+  try {
+    await createWeakProject(page, "Converter settings");
+    await page.locator('[data-action="open-settings"]').click();
+    await expect(page.locator("#converter-service-url")).toHaveValue("");
+    await page.locator("#converter-api-key").fill("playwright-fake-key");
+    await expect(page.locator(".converter-settings-status")).toHaveText("");
+    await page.locator('[data-action="save-converter-url"]').click();
+    await expect(page.locator(".converter-settings-status")).toHaveText("Service settings saved on this device.");
+    await page.locator('[data-action="close-settings"]').click();
+    await page.locator('[data-action="open-settings"]').click();
+    await expect(page.locator("#converter-api-key")).toHaveValue("playwright-fake-key");
+    await page.locator('[data-action="close-settings"]').click();
+    await openSecondaryAction(page, "export-glb");
+    await expect(page.locator("#export-format option[value=fbx]")).toBeDisabled();
+    await expect(page.locator(".export-unavailable")).toHaveText("FBX — Not available currently");
+  } finally {
+    await context.close();
+  }
+});
+
+test("FBX browser flow uploads one GLB, polls job status, handles network failure, and downloads FBX", async ({ browser }) => {
+  const context = await browser.newContext(browserOptions);
+  await context.addInitScript(() => {
+    localStorage.setItem("nexora-locale", "en");
+    localStorage.setItem("nexora-converter-url", "https://converter.example");
+    localStorage.setItem("nexora-converter-api-key", "playwright-fake-key");
+  });
+  const page = await context.newPage();
+  const files: string[] = [];
+  page.on("download", (download) => files.push(download.suggestedFilename()));
+  let postCount = 0;
+  let statusCount = 0;
+  let receivedOptions: unknown;
+  let receivedGlb = false;
+  const authorizationHeaders: string[] = [];
+  await page.route("https://converter.example/**", async (route) => {
+    const request = route.request();
+    if (request.method() !== "OPTIONS") authorizationHeaders.push(request.headers().authorization ?? "");
+    const origin = request.headers().origin ?? "http://localhost";
+    const cors = { "access-control-allow-origin": origin, "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "Authorization, Content-Type, X-Conversion-Options", "access-control-expose-headers": "Content-Disposition, Location" };
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    if (request.method() === "POST") {
+      postCount += 1;
+      receivedOptions = request.headers()["x-conversion-options"];
+      const body = request.postDataBuffer();
+      receivedGlb = Boolean(body && body.subarray(0, 4).toString("ascii") === "glTF");
+      await route.fulfill({ status: 202, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ id: "00000000-0000-4000-8000-000000000001", status: "queued" }) });
+      return;
+    }
+    if (request.url().includes("/download?")) {
+      await route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/octet-stream", "content-disposition": 'attachment; filename="converted-model.fbx"' }, body: "mock-fbx" });
+      return;
+    }
+    statusCount += 1;
+    if (statusCount <= 3) {
+      await route.abort("failed");
+      return;
+    }
+    await route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ id: "00000000-0000-4000-8000-000000000001", status: "completed", download_url: "/v1/jobs/00000000-0000-4000-8000-000000000001/download?token=temporary" }) });
+  });
+  try {
+    await createWeakProject(page, "FBX browser flow");
+    await openCommandConsole(page);
+    await runConsoleCommand(page, { command: "add_primitive", primitive: "cube", id: "fbx-cube", name: "FBX Cube" });
+    await page.locator('[data-action="close-command-console"]').click();
+    await openSecondaryAction(page, "export-glb");
+    await page.locator("#export-format").selectOption("fbx");
+    await page.locator("#export-name").fill("selected-fbx");
+    await page.locator("#export-axes").selectOption("Z-up");
+    await page.locator("#export-unit").selectOption("cm");
+    await page.locator("#export-materials").uncheck();
+    await page.locator('#export-form button[type="submit"]').click();
+    await expect(page.locator(".export-status")).toHaveText("Connection to the converter was interrupted. Check the network and retry.");
+    await expect(page.locator('[data-action="retry-export"]')).toBeVisible();
+    const downloadPromise = page.waitForEvent("download");
+    await page.locator('[data-action="retry-export"]').click();
+    const download = await downloadPromise;
+    await expect(page.locator(".export-status")).toHaveText("FBX conversion completed and downloaded.");
+    expect(download.suggestedFilename()).toBe("selected-fbx.fbx");
+    expect(postCount).toBe(1);
+    expect(statusCount).toBeGreaterThanOrEqual(2);
+    expect(receivedGlb).toBe(true);
+    expect(JSON.parse(String(receivedOptions))).toEqual({ axes: "Z-up", unit: "cm", includeMaterials: false });
+    expect(authorizationHeaders.length).toBeGreaterThanOrEqual(4);
+    expect(authorizationHeaders.every((header) => header === "Bearer playwright-fake-key")).toBe(true);
+    expect(files).toContain("selected-fbx.fbx");
   } finally {
     await context.close();
   }

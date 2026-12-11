@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
-import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
@@ -11,6 +10,7 @@ import type { DesignViewportBridge } from "./design-bridge";
 import type { CaptureViewAngle, CaptureViewsCommand, Transform } from "./engine/schemas";
 import { parseGlbBlob } from "./glb-import";
 import { emptyMetrics, getViewportMetrics, updateViewportMetrics, type ViewportMetrics } from "./renderer-metrics";
+import type { ExportFile, ExportOptions } from "./exporters";
 
 let activeViewport: DesignViewport | null = null;
 
@@ -295,20 +295,14 @@ class DesignViewport {
     return this.renderer;
   }
 
-  async exportGlb(): Promise<void> {
-    const exportScene = new THREE.Scene();
+  async exportFiles(options: ExportOptions): Promise<ExportFile[]> {
+    const exportScene = new THREE.Group();
+    exportScene.name = "NexoraScene";
     for (const mesh of this.meshes.values()) {
-      if (mesh.visible) exportScene.add(mesh.clone());
+      if (mesh.visible) exportScene.add(mesh);
     }
-    const result = await new GLTFExporter().parseAsync(exportScene, { binary: true, onlyVisible: true });
-    if (!(result instanceof ArrayBuffer)) throw new Error("The GLB exporter did not return binary data.");
-    const blob = new Blob([result], { type: "model/gltf-binary" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "nexora-scene.glb";
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const exporter = await import("./exporters");
+    return exporter.exportSceneFiles(exportScene, options);
   }
 
   async captureViews(request: CaptureViewsCommand, maxImageDimension: number): Promise<CapturedViewsResult> {
@@ -783,9 +777,21 @@ export function updateDesignViewport(bridge: DesignViewportBridge): void {
   activeViewport?.update(bridge);
 }
 
-export async function exportDesignGlb(): Promise<void> {
+export async function exportDesignFiles(options: ExportOptions): Promise<ExportFile[]> {
   if (!activeViewport) throw new Error("The 3D scene is not ready yet.");
-  await activeViewport.exportGlb();
+  return activeViewport.exportFiles(options);
+}
+
+export async function exportDesignGlb(): Promise<void> {
+  const files = await exportDesignFiles({ format: "glb", name: "nexora-scene", axes: "Y-up", unit: "m", includeMaterials: true });
+  for (const file of files) {
+    const url = URL.createObjectURL(file.blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = file.name;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  }
 }
 
 export async function captureDesignViews(request: CaptureViewsCommand, maxImageDimension: number): Promise<CapturedViewsResult> {

@@ -156,12 +156,25 @@ describe("CommandEngine", () => {
       counters: { objectCount: 1, sceneTriangles: 12, imageCount: 0, byPrimitive: { cube: 1 } },
     });
     expect(environment.availableCommands).toContain("batch");
+    expect(environment.availableCommands).toContain("export");
+    expect(environment.exportCapabilities).toEqual({ local: ["glb", "gltf", "obj", "stl", "ply"], remote: ["fbx"] });
     expect(engine.getEnvironment("guest").mode).toBe("guest");
+  });
+
+  it("validates export options without mutating the scene or allowing it in a batch", () => {
+    const engine = new CommandEngine("weak", { idFactory: fixedIds() });
+    expect(engine.execute(addCube()).ok).toBe(true);
+    const before = engine.getScene();
+    const exported = engine.execute({ command: "export", format: "obj", name: "مجسم", axes: "Z-up", unit: "cm", include_materials: true });
+    expect(exported.ok).toBe(true);
+    expect(engine.getScene()).toEqual(before);
+    expect(engine.execute({ command: "export", format: "usd", unexpected: true }).ok).toBe(false);
+    expect(engine.execute({ command: "batch", commands: [{ command: "export", format: "glb" }] }).ok).toBe(false);
   });
 
   it("generates strict JSON Schema directly from the validated command schemas", () => {
     const docs = getCommandDocumentation();
-    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "import_glb", "capture_views", "batch"]);
+    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "import_glb", "capture_views", "export", "batch"]);
     const addSchema = docs[0]?.schema;
     expect(addSchema?.type).toBe("object");
     expect(addSchema?.additionalProperties).toBe(false);
@@ -169,6 +182,9 @@ describe("CommandEngine", () => {
     const captureDocs = docs.find((item) => item.name === "capture_views");
     expect(captureDocs?.description.en).toContain("camera metadata for every view");
     expect(captureDocs?.description.ar).toContain("بيانات الكاميرا دائمًا");
+    const exportDocs = docs.find((item) => item.name === "export");
+    expect(exportDocs?.schema.properties).toHaveProperty("format");
+    expect(exportDocs?.description.en).toContain("remote FBX conversion");
   });
 
   it("rejects invalid persisted states and accepts a valid scene document", () => {

@@ -8,6 +8,7 @@ import { deleteStoredAsset, deleteStoredAssets, deleteStoredDesign, deleteStored
 import type { GlbPreparationResult } from "./glb-import";
 import type { ImportSource } from "./engine/schemas";
 import type { CapturedViewsResult } from "./renderer";
+import type { ExportAxis, ExportFormat, ExportOptions, ExportUnit } from "./exporters";
 
 type ThemeId = "coral" | "paper" | "sun" | "night";
 type Locale = "ar" | "en";
@@ -43,6 +44,8 @@ interface DeviceAssessment {
 const themeIds: ThemeId[] = ["coral", "paper", "sun", "night"];
 const qualityLevels: readonly QualityLevel[] = QUALITY_LEVELS;
 const projectStorageKey = "nexora-projects";
+const converterUrlStorageKey = "nexora-converter-url";
+const converterApiKeyStorageKey = "nexora-converter-api-key";
 const themeNames: Record<Locale, Record<ThemeId, string>> = {
   ar: { coral: "مرجان", paper: "ورق مزاج", sun: "شمس", night: "ليل" },
   en: { coral: "Coral", paper: "Paper", sun: "Sun", night: "Night" },
@@ -201,6 +204,37 @@ const copy = {
     exportGlb: "تصدير GLB",
     exportComplete: "تم تصدير ملف GLB.",
     exportFailed: "تعذر تصدير GLB.",
+    exportTitle: "تصدير المجسم",
+    exportFormat: "الصيغة",
+    exportName: "اسم الملف",
+    exportAxes: "المحور الرأسي",
+    exportYUp: "Y-up",
+    exportZUp: "Z-up",
+    exportUnit: "الوحدة",
+    exportMetres: "متر",
+    exportCentimetres: "سنتيمتر",
+    exportMillimetres: "مليمتر",
+    exportMaterials: "تضمين الخامات",
+    exportStart: "بدء التصدير",
+    exportWorking: "جارٍ التصدير…",
+    exportRetry: "إعادة المحاولة",
+    exportClose: "إغلاق التصدير",
+    exportLocalSuccess: "اكتمل التصدير المحلي.",
+    exportRemoteSuccess: "اكتمل تحويل FBX وتنزيله.",
+    exportNameInvalid: "استخدم اسمًا بلا مسارات أو رموز خاصة.",
+    exportNetworkError: "انقطع الاتصال بخدمة التحويل. تحقق من الشبكة ثم أعد المحاولة.",
+    exportServiceError: "تعذر إكمال التحويل. أعد المحاولة.",
+    exportBusy: "الخدمة مشغولة الآن. أعد المحاولة بعد قليل.",
+    exportTooLarge: "يتجاوز ملف GLB حد خدمة التحويل البالغ 25 ميغابايت.",
+    exportUnauthorized: "رفضت خدمة التحويل الطلب؛ راجع إعدادات الخدمة.",
+    converterService: "خدمة تحويل FBX",
+    converterServiceUrl: "رابط خدمة التحويل",
+    converterApiKey: "مفتاح API (اختياري)",
+    converterServiceHint: "يُحفظ الرابط والمفتاح على هذا الجهاز فقط. اترك الرابط فارغًا لتعطيل FBX؛ المفتاح مطلوب فقط إذا كانت الخدمة مهيأة به.",
+    converterServiceSave: "حفظ الإعدادات",
+    converterServiceSaved: "تم حفظ إعدادات الخدمة على هذا الجهاز.",
+    converterServiceInvalid: "أدخل رابط خدمة صحيحًا يبدأ بـ https:// أو http://.",
+    converterUnavailable: "غير متاح حاليًا",
     selectTool: "تحديد",
     moveTool: "تحريك",
     rotateTool: "تدوير",
@@ -424,6 +458,37 @@ const copy = {
     exportGlb: "Export GLB",
     exportComplete: "GLB file exported.",
     exportFailed: "Could not export GLB.",
+    exportTitle: "Export model",
+    exportFormat: "Format",
+    exportName: "File name",
+    exportAxes: "Up axis",
+    exportYUp: "Y-up",
+    exportZUp: "Z-up",
+    exportUnit: "Unit",
+    exportMetres: "Metres",
+    exportCentimetres: "Centimetres",
+    exportMillimetres: "Millimetres",
+    exportMaterials: "Include materials",
+    exportStart: "Start export",
+    exportWorking: "Exporting…",
+    exportRetry: "Retry",
+    exportClose: "Close export",
+    exportLocalSuccess: "Local export completed.",
+    exportRemoteSuccess: "FBX conversion completed and downloaded.",
+    exportNameInvalid: "Use a file name without paths or special characters.",
+    exportNetworkError: "Connection to the converter was interrupted. Check the network and retry.",
+    exportServiceError: "The conversion could not be completed. Retry.",
+    exportBusy: "The service is busy. Retry shortly.",
+    exportTooLarge: "The GLB exceeds the converter's 25 MB upload limit.",
+    exportUnauthorized: "The converter rejected the request; check its configuration.",
+    converterService: "FBX conversion service",
+    converterServiceUrl: "Converter service URL",
+    converterApiKey: "API key (optional)",
+    converterServiceHint: "URL and key are saved on this device only. Leave the URL blank to disable FBX; a key is needed only when the service is configured to require one.",
+    converterServiceSave: "Save settings",
+    converterServiceSaved: "Service settings saved on this device.",
+    converterServiceInvalid: "Enter a valid service URL beginning with https:// or http://.",
+    converterUnavailable: "Not available currently",
     selectTool: "Select",
     moveTool: "Move",
     rotateTool: "Rotate",
@@ -679,6 +744,31 @@ try {
 }
 let projects = readProjects();
 let settingsOpen = false;
+let converterServiceUrl = (() => {
+  try {
+    return window.localStorage.getItem(converterUrlStorageKey) ?? "";
+  } catch {
+    return "";
+  }
+})();
+let converterApiKey = (() => {
+  try {
+    return window.localStorage.getItem(converterApiKeyStorageKey) ?? "";
+  } catch {
+    return "";
+  }
+})();
+let converterSettingsStatus = "";
+let exportDialogOpen = false;
+let exportPending = false;
+let exportStatus = "";
+let exportIsError = false;
+let exportFormat: ExportFormat | "fbx" = "glb";
+let exportName = "nexora-scene";
+let exportAxes: ExportAxis = "Y-up";
+let exportUnit: ExportUnit = "m";
+let exportIncludeMaterials = true;
+let exportJobId: string | null = null;
 let moreToolsOpen = false;
 let referencePanelOpen = false;
 let inspectorDrawerState: InspectorDrawerState = "half";
@@ -798,6 +888,10 @@ function renderInstallSection(): string {
     content = `<p class="install-instructions" role="note">${installInstructions()}</p>`;
   }
   return `<section class="settings-section install-section" aria-labelledby="install-heading"><h3 id="install-heading">${t("installSection")}</h3>${content}</section>`;
+}
+
+function renderConverterServiceSection(): string {
+  return `<section class="settings-section" aria-labelledby="converter-heading"><h3 id="converter-heading">${t("converterService")}</h3><label class="field-label" for="converter-service-url">${t("converterServiceUrl")}</label><input class="text-input converter-url-input" id="converter-service-url" type="url" inputmode="url" dir="ltr" autocomplete="url" placeholder="https://converter.example" value="${escapeHtml(converterServiceUrl)}" /><label class="field-label" for="converter-api-key">${t("converterApiKey")}</label><input class="text-input converter-url-input" id="converter-api-key" type="password" dir="ltr" autocomplete="off" value="${escapeHtml(converterApiKey)}" /><p class="settings-note">${t("converterServiceHint")}</p><button class="button-secondary converter-save-button" type="button" data-action="save-converter-url">${t("converterServiceSave")}</button><p class="converter-settings-status" role="status" aria-live="polite">${escapeHtml(converterSettingsStatus)}</p></section>`;
 }
 
 function renderUpdateBanner(): string {
@@ -1610,14 +1704,221 @@ function renderCommandConsole(): string {
   return `<div class="command-console-backdrop" data-action="console-backdrop"><section class="command-console-panel" role="dialog" aria-modal="true" aria-labelledby="command-console-heading"><header class="command-console-heading"><h2 id="command-console-heading">${t("commandConsole")}</h2><button class="icon-button" type="button" data-action="close-command-console" aria-label="${t("closeCommandConsole")}">${t("close")}</button></header><form id="command-console-form"><label class="field-label" for="command-json">${t("commandJsonLabel")}</label><textarea id="command-json" class="command-json-input" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="${t("commandJsonLabel")}">${escapeHtml(commandConsoleDraft)}</textarea><div class="command-console-actions"><button class="button-primary" type="submit">${t("runCommand")}</button><button class="button-secondary" type="button" data-action="undo-command">${t("undo")}</button><button class="button-secondary" type="button" data-action="redo-command">${t("redo")}</button></div></form><p class="command-console-feedback" role="status" aria-live="polite">${escapeHtml(commandConsoleFeedback)}</p><section class="activity-section" aria-labelledby="activity-heading"><h3 id="activity-heading">${t("activityLog")}</h3>${renderActivityLog()}</section></section></div>`;
 }
 
-function exportCurrentDesign(): void {
-  void loadViewportModule().then((module) => module.exportDesignGlb()).then(() => {
-    commandConsoleFeedback = t("exportComplete");
+function renderExportDialog(): string {
+  if (!exportDialogOpen) return "";
+  const status = `<p class="export-status ${exportIsError ? "is-error" : ""}" role="status" aria-live="polite">${escapeHtml(exportStatus)}</p>`;
+  const fbxHint = converterServiceUrl ? "" : `<p class="settings-note export-unavailable" role="note">FBX — ${t("converterUnavailable")}</p>`;
+  return `
+    <div class="export-backdrop" data-action="export-backdrop">
+      <section class="export-panel" role="dialog" aria-modal="true" aria-labelledby="export-heading">
+        <header class="command-console-heading"><h2 id="export-heading">${t("exportTitle")}</h2><button class="icon-button" type="button" data-action="close-export" aria-label="${t("exportClose")}" ${exportPending ? "disabled" : ""}>${t("close")}</button></header>
+        <form id="export-form" class="export-form">
+          <label class="export-field"><span>${t("exportFormat")}</span><select class="text-input" id="export-format" ${exportPending ? "disabled" : ""}><option value="glb" ${exportFormat === "glb" ? "selected" : ""}>GLB</option><option value="gltf" ${exportFormat === "gltf" ? "selected" : ""}>glTF</option><option value="obj" ${exportFormat === "obj" ? "selected" : ""}>OBJ + MTL</option><option value="stl" ${exportFormat === "stl" ? "selected" : ""}>STL</option><option value="ply" ${exportFormat === "ply" ? "selected" : ""}>PLY</option><option value="fbx" ${exportFormat === "fbx" ? "selected" : ""} ${converterServiceUrl ? "" : "disabled"}>FBX</option></select></label>
+          ${fbxHint}
+          <label class="export-field"><span>${t("exportName")}</span><input class="text-input" id="export-name" type="text" maxlength="80" value="${escapeHtml(exportName)}" autocomplete="off" ${exportPending ? "disabled" : ""} /></label>
+          <div class="export-select-row"><label class="export-field"><span>${t("exportAxes")}</span><select class="text-input" id="export-axes" ${exportPending ? "disabled" : ""}><option value="Y-up" ${exportAxes === "Y-up" ? "selected" : ""}>${t("exportYUp")}</option><option value="Z-up" ${exportAxes === "Z-up" ? "selected" : ""}>${t("exportZUp")}</option></select></label><label class="export-field"><span>${t("exportUnit")}</span><select class="text-input" id="export-unit" ${exportPending ? "disabled" : ""}><option value="m" ${exportUnit === "m" ? "selected" : ""}>${t("exportMetres")}</option><option value="cm" ${exportUnit === "cm" ? "selected" : ""}>${t("exportCentimetres")}</option><option value="mm" ${exportUnit === "mm" ? "selected" : ""}>${t("exportMillimetres")}</option></select></label></div>
+          <label class="export-checkbox"><input id="export-materials" type="checkbox" ${exportIncludeMaterials ? "checked" : ""} ${exportPending ? "disabled" : ""} /><span>${t("exportMaterials")}</span></label>
+          <div class="export-actions"><button class="button-primary" type="submit" ${exportPending || (exportFormat === "fbx" && !converterServiceUrl) ? "disabled" : ""}>${exportPending ? t("exportWorking") : t("exportStart")}</button>${exportIsError ? `<button class="button-secondary" type="button" data-action="retry-export" ${exportPending ? "disabled" : ""}>${t("exportRetry")}</button>` : ""}</div>
+          ${status}
+        </form>
+      </section>
+    </div>`;
+}
+
+function openExportDialog(): void {
+  const project = activeDesignId ? getProject(activeDesignId) : undefined;
+  exportDialogOpen = true;
+  exportPending = false;
+  exportStatus = "";
+  exportIsError = false;
+  exportFormat = "glb";
+  exportName = (project?.name || "nexora-scene").trim().replace(/[^\p{L}\p{N} _.-]+/gu, "_").slice(0, 80) || "nexora-scene";
+  exportAxes = "Y-up";
+  exportUnit = "m";
+  exportIncludeMaterials = true;
+  exportJobId = null;
+  render();
+  focusAfterRender("#export-format");
+}
+
+function normalizeConverterServiceUrl(value: string): string | null {
+  if (!value.trim()) return "";
+  try {
+    const parsed = new URL(value.trim());
+    if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function triggerDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+}
+
+async function responsePayload(response: Response): Promise<Record<string, unknown>> {
+  const value: unknown = await response.json().catch(() => null);
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 15_000): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+function setExportStatus(message: string, isError = false): void {
+  exportStatus = message;
+  exportIsError = isError;
+  const status = app?.querySelector<HTMLElement>(".export-status");
+  if (status) {
+    status.textContent = message;
+    status.classList.toggle("is-error", isError);
+  }
+}
+
+function converterErrorMessage(code: unknown): string {
+  if (code === "capacity_reached") return t("exportBusy");
+  if (code === "file_too_large") return t("exportTooLarge");
+  if (code === "unauthorized") return t("exportUnauthorized");
+  if (code === "converter_unavailable" || code === "conversion_failed" || code === "conversion_timeout") return t("exportServiceError");
+  return t("exportNetworkError");
+}
+
+function converterAuthorizationHeaders(): Record<string, string> {
+  return converterApiKey ? { authorization: `Bearer ${converterApiKey}` } : {};
+}
+
+async function exportFbx(options: Omit<ExportOptions, "format">): Promise<void> {
+  const origin = normalizeConverterServiceUrl(converterServiceUrl);
+  if (!origin) throw new Error(converterServiceUrl ? "invalid_service_url" : "service_unavailable");
+  let jobId = exportJobId;
+  if (!jobId) {
+    setExportStatus(t("exportWorking"));
+    const renderer = await loadViewportModule();
+    const [glb] = await renderer.exportDesignFiles({ ...options, format: "glb", axes: "Y-up", unit: "m" });
+    if (!glb) throw new Error("empty_export");
+    if (glb.blob.size > 25 * 1024 * 1024) throw new Error("file_too_large");
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(`${origin}/v1/jobs?target=fbx`, {
+        method: "POST",
+        headers: {
+          ...converterAuthorizationHeaders(),
+          "content-type": "model/gltf-binary",
+          "x-conversion-options": JSON.stringify({ axes: options.axes, unit: options.unit, includeMaterials: options.includeMaterials }),
+        },
+        body: glb.blob,
+      }, 30_000);
+    } catch {
+      throw new Error("network_error");
+    }
+    const payload = await responsePayload(response);
+    if (response.status !== 202 || typeof payload.id !== "string") throw new Error(typeof payload.error === "string" ? payload.error : "service_error");
+    jobId = payload.id;
+    exportJobId = jobId;
+  }
+
+  const statusUrl = `${origin}/v1/jobs/${encodeURIComponent(jobId)}`;
+  const deadline = Date.now() + 5 * 60 * 1000;
+  let networkFailures = 0;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => window.setTimeout(resolve, 1_000));
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(statusUrl, { headers: converterAuthorizationHeaders() });
+      networkFailures = 0;
+    } catch {
+      networkFailures += 1;
+      if (networkFailures >= 3) throw new Error("network_error");
+      setExportStatus(t("exportNetworkError"));
+      continue;
+    }
+    if (!response.ok) {
+      const payload = await responsePayload(response);
+      if (response.status === 404) exportJobId = null;
+      throw new Error(typeof payload.error === "string" ? payload.error : "service_error");
+    }
+    const payload = await responsePayload(response);
+    if (payload.status === "failed") {
+      exportJobId = null;
+      throw new Error(typeof payload.error === "string" ? payload.error : "conversion_failed");
+    }
+    if (payload.status !== "completed") {
+      setExportStatus(t("exportWorking"));
+      continue;
+    }
+    if (typeof payload.download_url !== "string") throw new Error("service_error");
+    const downloadUrl = new URL(payload.download_url, origin);
+    if (downloadUrl.origin !== origin || !downloadUrl.pathname.startsWith("/v1/jobs/")) throw new Error("service_error");
+    let downloadResponse: Response;
+    try {
+      downloadResponse = await fetchWithTimeout(downloadUrl.href, { headers: converterAuthorizationHeaders() }, 30_000);
+    } catch {
+      throw new Error("network_error");
+    }
+    if (!downloadResponse.ok) {
+      const payload = await responsePayload(downloadResponse);
+      throw new Error(typeof payload.error === "string" ? payload.error : "service_error");
+    }
+    triggerDownload(await downloadResponse.blob(), `${options.name}.fbx`);
+    exportJobId = null;
+    return;
+  }
+  throw new Error("conversion_timeout");
+}
+
+async function exportCurrentDesign(): Promise<void> {
+  if (exportPending || !app) return;
+  const formatInput = app.querySelector<HTMLSelectElement>("#export-format");
+  const nameInput = app.querySelector<HTMLInputElement>("#export-name");
+  const axesInput = app.querySelector<HTMLSelectElement>("#export-axes");
+  const unitInput = app.querySelector<HTMLSelectElement>("#export-unit");
+  const materialsInput = app.querySelector<HTMLInputElement>("#export-materials");
+  exportFormat = formatInput?.value === "fbx" ? "fbx" : (formatInput?.value as ExportFormat | undefined) ?? "glb";
+  exportName = nameInput?.value.trim() ?? exportName;
+  exportAxes = axesInput?.value === "Z-up" ? "Z-up" : "Y-up";
+  exportUnit = unitInput?.value === "cm" || unitInput?.value === "mm" ? unitInput.value : "m";
+  exportIncludeMaterials = materialsInput?.checked ?? true;
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,79}$/u.test(exportName)) {
+    setExportStatus(t("exportNameInvalid"), true);
     render();
-  }).catch(() => {
-    commandConsoleFeedback = t("exportFailed");
+    return;
+  }
+  exportPending = true;
+  setExportStatus(t("exportWorking"));
+  render();
+  const options: Omit<ExportOptions, "format"> = { name: exportName, axes: exportAxes, unit: exportUnit, includeMaterials: exportIncludeMaterials };
+  try {
+    if (exportFormat === "fbx") {
+      await exportFbx(options);
+      setExportStatus(t("exportRemoteSuccess"));
+    } else {
+      const renderer = await loadViewportModule();
+      const files = await renderer.exportDesignFiles({ ...options, format: exportFormat });
+      if (files.length === 0) throw new Error("empty_export");
+      for (const file of files) {
+        triggerDownload(file.blob, file.name);
+        await new Promise((resolve) => window.setTimeout(resolve, 120));
+      }
+      setExportStatus(t("exportLocalSuccess"));
+    }
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "service_error";
+    setExportStatus(code === "network_error" ? t("exportNetworkError") : code === "file_too_large" ? t("exportTooLarge") : code === "service_unavailable" ? t("converterUnavailable") : code === "invalid_service_url" ? t("converterServiceInvalid") : code === "invalid_options" ? t("exportServiceError") : converterErrorMessage(code), true);
+  } finally {
+    exportPending = false;
     render();
-  });
+  }
 }
 
 function getRouteTitle(route: Route): string {
@@ -1885,6 +2186,7 @@ function renderSettingsPanel(route: Route): string {
         <div class="settings-content">
           <section class="settings-section" aria-labelledby="theme-heading"><h3 id="theme-heading">${t("theme")}</h3><div class="theme-options" role="group" aria-label="${t("theme")}">${themeIds.map((theme) => `<button class="theme-option ${activeTheme === theme ? "is-active" : ""}" type="button" data-action="set-theme" data-theme="${theme}" aria-pressed="${activeTheme === theme}"><span class="theme-swatch swatch-${theme}" aria-hidden="true"></span><span>${themeNames[activeLocale][theme]}</span>${activeTheme === theme ? `<span class="theme-check">${icons.check}</span>` : ""}</button>`).join("")}</div></section>
           <section class="settings-section" aria-labelledby="language-heading"><h3 id="language-heading">${t("language")}</h3><div class="segmented-options" role="group" aria-label="${t("language")}"><button type="button" data-action="set-locale" data-locale="ar" aria-pressed="${activeLocale === "ar"}">${t("arabic")}</button><button type="button" data-action="set-locale" data-locale="en" aria-pressed="${activeLocale === "en"}">${t("english")}</button></div></section>
+          ${renderConverterServiceSection()}
           ${renderInstallSection()}
           ${renderFullscreenSection()}
           <section class="settings-section performance-section" aria-labelledby="performance-heading"><h3 id="performance-heading">${t("performance")}</h3><dl class="performance-list"><div><dt>${t("fps")}</dt><dd data-render-stat="fps">${numberFormat(viewportMetrics.fps)}</dd></div><div><dt>${t("drawCalls")}</dt><dd data-render-stat="draw-calls">${numberFormat(viewportMetrics.drawCalls)}</dd></div><div><dt>${t("renderTime")}</dt><dd><span data-render-stat="render-ms">${viewportMetrics.renderMs.toFixed(1)}</span> ms</dd></div><div><dt>${t("resolution")}</dt><dd data-render-stat="resolution">${viewportMetrics.width > 0 ? `${numberFormat(viewportMetrics.width)} × ${numberFormat(viewportMetrics.height)}` : "—"}</dd></div></dl></section>
@@ -2018,6 +2320,7 @@ function render(force = false): void {
       </header>
       ${screen}
       ${renderSettingsPanel(route)}
+      ${renderExportDialog()}
       ${renderDebugPanel()}
       <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
     </div>`;
@@ -2066,6 +2369,13 @@ app.addEventListener("click", (event: MouseEvent) => {
     glbImportStatus = "";
     glbImportError = "";
     void discardPreparedGlb();
+    render();
+    focusAfterRender('[data-action="toggle-more-tools"]');
+    return;
+  }
+  const exportBackdrop = target.closest<HTMLElement>(".export-backdrop");
+  if (exportBackdrop && target === exportBackdrop && !exportPending) {
+    exportDialogOpen = false;
     render();
     focusAfterRender('[data-action="toggle-more-tools"]');
     return;
@@ -2146,6 +2456,42 @@ app.addEventListener("click", (event: MouseEvent) => {
     void discardPreparedGlb();
     render();
     focusAfterRender('[data-action="toggle-more-tools"]');
+  } else if (action === "close-export") {
+    if (exportPending) return;
+    exportDialogOpen = false;
+    render();
+    focusAfterRender('[data-action="toggle-more-tools"]');
+  } else if (action === "retry-export") {
+    void exportCurrentDesign();
+  } else if (action === "save-converter-url") {
+    const input = app.querySelector<HTMLInputElement>("#converter-service-url");
+    const apiKeyInput = app.querySelector<HTMLInputElement>("#converter-api-key");
+    const normalized = normalizeConverterServiceUrl(input?.value ?? "");
+    const apiKey = apiKeyInput?.value.trim() ?? "";
+    if (normalized === null) {
+      converterSettingsStatus = t("converterServiceInvalid");
+      const status = app.querySelector<HTMLElement>(".converter-settings-status");
+      if (status) status.textContent = converterSettingsStatus;
+      return;
+    }
+    if (!storeValue(converterApiKeyStorageKey, apiKey)) {
+      converterSettingsStatus = t("localSaveFailed");
+      const status = app.querySelector<HTMLElement>(".converter-settings-status");
+      if (status) status.textContent = converterSettingsStatus;
+      return;
+    }
+    if (!storeValue(converterUrlStorageKey, normalized)) {
+      converterSettingsStatus = t("localSaveFailed");
+      const status = app.querySelector<HTMLElement>(".converter-settings-status");
+      if (status) status.textContent = converterSettingsStatus;
+      return;
+    }
+    converterServiceUrl = normalized;
+    converterApiKey = apiKey;
+    converterSettingsStatus = t("converterServiceSaved");
+    exportJobId = null;
+    render();
+    focusAfterRender('[data-action="save-converter-url"]');
   } else if (action === "analyze-glb" || action === "load-glb-url") {
     if (action === "load-glb-url") selectedGlbFile = null;
     void analyzeGlbSource();
@@ -2207,8 +2553,7 @@ app.addEventListener("click", (event: MouseEvent) => {
     runHistoryAction("redo");
   } else if (action === "export-glb") {
     moreToolsOpen = false;
-    render();
-    exportCurrentDesign();
+    openExportDialog();
   } else if (action === "cycle-inspector-state") {
     inspectorDrawerState = inspectorDrawerState === "half" ? "full" : inspectorDrawerState === "full" ? "collapsed" : "half";
     render();
@@ -2448,6 +2793,11 @@ app.addEventListener("change", (event: Event) => {
 app.addEventListener("submit", (event: SubmitEvent) => {
   const target = event.target;
   if (!(target instanceof HTMLFormElement)) return;
+  if (target.id === "export-form") {
+    event.preventDefault();
+    void exportCurrentDesign();
+    return;
+  }
   if (target.id === "glb-import-form") {
     event.preventDefault();
     void analyzeGlbSource();
@@ -2503,6 +2853,7 @@ app.addEventListener("submit", (event: SubmitEvent) => {
 
 window.addEventListener("hashchange", () => {
   setSettingsOpen(false);
+  exportDialogOpen = false;
   commandConsoleOpen = false;
   glbImportDialogOpen = false;
   selectedGlbFile = null;
@@ -2567,6 +2918,28 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
   if (debugPanelOpen && event.key === "Tab") {
     const panel = app?.querySelector<HTMLElement>(".debug-panel");
     const focusable = panel ? Array.from(panel.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled])')) : [];
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+    return;
+  }
+  if (exportDialogOpen && event.key === "Escape" && !exportPending) {
+    event.preventDefault();
+    exportDialogOpen = false;
+    render();
+    focusAfterRender('[data-action="toggle-more-tools"]');
+    return;
+  }
+  if (exportDialogOpen && event.key === "Tab") {
+    const panel = app?.querySelector<HTMLElement>(".export-panel");
+    const focusable = panel ? Array.from(panel.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled])')) : [];
     if (focusable.length === 0) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];

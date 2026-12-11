@@ -3858,3 +3858,120 @@ main,
     justify-content: flex-start;
   }
 }
+
+
+.export-backdrop {
+  position: fixed;
+  z-index: 25;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+  background: var(--overlay);
+}
+
+.export-panel {
+  inline-size: min(520px, 100%);
+  max-block-size: min(88dvh, 760px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.export-panel .command-console-heading {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  padding: 12px 16px;
+  border-block-end: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.export-panel .command-console-heading h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.export-form {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.export-field {
+  display: grid;
+  min-inline-size: 0;
+  gap: 5px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.export-field select {
+  cursor: pointer;
+}
+
+.export-select-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.export-checkbox {
+  display: inline-flex;
+  min-block-size: 44px;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.export-checkbox input {
+  inline-size: 18px;
+  block-size: 18px;
+  accent-color: var(--accent-strong);
+}
+
+.export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.export-status,
+.converter-settings-status {
+  min-block-size: 24px;
+  margin: 0;
+  color: var(--success);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.export-status.is-error {
+  color: var(--danger);
+}
+
+.export-unavailable {
+  color: var(--muted);
+}
+
+.converter-url-input {
+  margin-block: 6px;
+}
+
+.converter-save-button {
+  margin-block-start: 10px;
+}
+
+@media (max-width: 420px) {
+  .export-panel {
+    border-radius: var(--radius-md);
+  }
+
+  .export-form {
+    padding: 12px;
+  }
+}

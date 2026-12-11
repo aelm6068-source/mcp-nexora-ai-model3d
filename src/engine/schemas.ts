@@ -139,6 +139,15 @@ export const captureViewsSchema = z.strictObject({
   contact_sheet: z.boolean().default(false),
 });
 
+export const exportSchema = z.strictObject({
+  command: z.literal("export"),
+  format: z.enum(["glb", "gltf", "obj", "stl", "ply", "fbx"]).default("glb"),
+  name: z.string().min(1).max(80).regex(/^[\p{L}\p{N}][\p{L}\p{N} _.-]*$/u, "Export name must be a simple filename without a path." ).optional(),
+  axes: z.enum(["Y-up", "Z-up"]).default("Y-up"),
+  unit: z.enum(["m", "cm", "mm"]).default("m"),
+  include_materials: z.boolean().default(true),
+});
+
 const batchableCommandSchema = z.discriminatedUnion("command", [
   addPrimitiveSchema,
   setTransformSchema,
@@ -158,6 +167,7 @@ export const singleCommandSchema = z.discriminatedUnion("command", [
   deleteSchema,
   importGlbSchema,
   captureViewsSchema,
+  exportSchema,
 ]);
 
 export const batchCommandSchema = z.strictObject({
@@ -175,6 +185,7 @@ export type SceneObjectData = z.infer<typeof sceneObjectSchema>;
 export type SceneStateData = z.infer<typeof sceneStateSchema>;
 export type ImportGlbCommand = z.infer<typeof importGlbSchema>;
 export type CaptureViewsCommand = z.infer<typeof captureViewsSchema>;
+export type ExportCommand = z.infer<typeof exportSchema>;
 export type CaptureViewAngle = (typeof captureViewAngles)[number];
 export type ImportSource = z.infer<typeof importSourceSchema>;
 export type SingleCommand = z.infer<typeof singleCommandSchema>;

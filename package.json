@@ -9,6 +9,7 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.engine.json --noEmit",
     "test:unit": "vitest run --config vitest.config.ts",
+    "test:converter": "node --test services/converter/test/converter.test.mjs",
     "test:e2e": "playwright test",
     "test:pwa": "npm run build && playwright test --config=playwright.pwa.config.ts",
     "preview": "vite preview",
