@@ -333,6 +333,12 @@ export class CommandEngine {
         if (!imageCheck.ok) return { ok: false, error: limitError(imageCheck.failure) };
         return { ok: true, ...(command.object_id ? { objectId: command.object_id } : {}) };
       }
+      case "compare_to_reference": {
+        if (command.object_id && !scene.objects.some((object) => object.id === command.object_id)) {
+          return { ok: false, error: this.missingObject(command.object_id) };
+        }
+        return { ok: true, ...(command.object_id ? { objectId: command.object_id } : {}) };
+      }
       case "export": {
         return { ok: true };
       }

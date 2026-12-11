@@ -139,6 +139,14 @@ export const captureViewsSchema = z.strictObject({
   contact_sheet: z.boolean().default(false),
 });
 
+export const compareToReferenceSchema = z.strictObject({
+  command: z.literal("compare_to_reference"),
+  object_id: objectIdSchema.optional(),
+  angle: z.enum(captureViewAngles).default("front"),
+  search_best_view: z.boolean().default(false),
+  background_tolerance: z.number().int().min(0).max(128).default(24),
+});
+
 export const exportSchema = z.strictObject({
   command: z.literal("export"),
   format: z.enum(["glb", "gltf", "obj", "stl", "ply", "fbx"]).default("glb"),
@@ -167,6 +175,7 @@ export const singleCommandSchema = z.discriminatedUnion("command", [
   deleteSchema,
   importGlbSchema,
   captureViewsSchema,
+  compareToReferenceSchema,
   exportSchema,
 ]);
 
@@ -185,6 +194,7 @@ export type SceneObjectData = z.infer<typeof sceneObjectSchema>;
 export type SceneStateData = z.infer<typeof sceneStateSchema>;
 export type ImportGlbCommand = z.infer<typeof importGlbSchema>;
 export type CaptureViewsCommand = z.infer<typeof captureViewsSchema>;
+export type CompareToReferenceCommand = z.infer<typeof compareToReferenceSchema>;
 export type ExportCommand = z.infer<typeof exportSchema>;
 export type CaptureViewAngle = (typeof captureViewAngles)[number];
 export type ImportSource = z.infer<typeof importSourceSchema>;

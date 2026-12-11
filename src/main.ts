@@ -2,12 +2,12 @@ import "./styles.css";
 import { getViewportMetrics } from "./renderer-metrics";
 import { checkGlbFileSize, LEVEL_LIMITS, QUALITY_LEVELS, type QualityLevel } from "./engine/limits";
 import { CommandEngine, type OperationResult } from "./engine/engine";
-import { captureViewAngles, captureViewsSchema, type CaptureViewsCommand, type Material, type Transform } from "./engine/schemas";
+import { captureViewAngles, captureViewsSchema, compareToReferenceSchema, type CaptureViewsCommand, type CompareToReferenceCommand, type Material, type Transform } from "./engine/schemas";
 import type { DesignViewportBridge, EditorTool } from "./design-bridge";
 import { deleteStoredAsset, deleteStoredAssets, deleteStoredDesign, deleteStoredReference, readStoredAssets, readStoredDesign, readStoredReference, writeStoredAsset, writeStoredDesign, writeStoredReference, type StoredDesign, type StoredGlbAsset, type StoredProjectMetadata, type StoredReferenceImage } from "./design-storage";
 import type { GlbPreparationResult } from "./glb-import";
 import type { ImportSource } from "./engine/schemas";
-import type { CapturedViewsResult } from "./renderer";
+import type { CapturedViewsResult, ReferenceComparisonResult } from "./renderer";
 import type { ExportAxis, ExportFormat, ExportOptions, ExportUnit } from "./exporters";
 
 type ThemeId = "coral" | "paper" | "sun" | "night";
@@ -253,6 +253,24 @@ const copy = {
     referenceRemoved: "تم حذف الصورة المرجعية.",
     referenceInvalid: "اختر صورة PNG أو JPEG أو WebP.",
     referenceFailed: "تعذر حفظ الصورة المرجعية محليًا.",
+    referenceCompareButton: "قياس التطابق",
+    referenceComparePending: "جارٍ تحليل تطابق الشكل…",
+    referenceCompareComplete: "اكتمل قياس التطابق.",
+    referenceCompareFailed: "تعذر تحليل التطابق.",
+    referenceCompareNoImage: "أضف صورة مرجعية قبل المقارنة.",
+    referenceCompareAngle: "زاوية العرض",
+    referenceCompareBest: "ابحث عن أفضل زاوية من الست",
+    referenceCompareTolerance: "حد لون الخلفية (RGB 0–128)",
+    referenceCompareScore: "درجة تطابق الشكل (IoU)",
+    referenceCompareBestAngle: "الزاوية الأنسب",
+    referenceCompareRatios: "نسبة العرض إلى الارتفاع — المرجع / المجسم",
+    referenceCompareAspectSimilarity: "تقارب النسب",
+    referenceCompareAlpha: "استُخدمت قناة الشفافية لاستخراج الشكل.",
+    referenceCompareEdge: "فُصلت الخلفية من لون الحواف ضمن الحد المحدد.",
+    referenceCompareAlt: "صورة فروق المقارنة: الأحمر ناقص، والأزرق زائد.",
+    referenceCompareViews: "درجات الزوايا",
+    referenceCompareMissing: "ناقص في المجسم",
+    referenceCompareExtra: "زائد في المجسم",
     capturePending: "جارٍ التقاط الزوايا…",
     captureComplete: "اكتمل التقاط الزوايا.",
     captureFailed: "تعذر التقاط الصور.",
@@ -507,6 +525,24 @@ const copy = {
     referenceRemoved: "The reference image was removed.",
     referenceInvalid: "Choose a PNG, JPEG, or WebP image.",
     referenceFailed: "Could not save the reference image locally.",
+    referenceCompareButton: "Measure similarity",
+    referenceComparePending: "Comparing silhouettes…",
+    referenceCompareComplete: "Silhouette comparison completed.",
+    referenceCompareFailed: "Could not compare the silhouettes.",
+    referenceCompareNoImage: "Add a reference image before comparing.",
+    referenceCompareAngle: "View angle",
+    referenceCompareBest: "Search for the best of all six views",
+    referenceCompareTolerance: "Background color tolerance (RGB 0–128)",
+    referenceCompareScore: "Silhouette similarity (IoU)",
+    referenceCompareBestAngle: "Best view",
+    referenceCompareRatios: "Aspect ratios — reference / model",
+    referenceCompareAspectSimilarity: "Aspect-ratio similarity",
+    referenceCompareAlpha: "The image alpha channel was used to extract the silhouette.",
+    referenceCompareEdge: "The background was separated using edge color and the selected tolerance.",
+    referenceCompareAlt: "Difference image: red is missing; blue is extra.",
+    referenceCompareViews: "View scores",
+    referenceCompareMissing: "Missing from model",
+    referenceCompareExtra: "Extra in model",
     capturePending: "Capturing views…",
     captureComplete: "View capture completed.",
     captureFailed: "Could not capture the views.",
@@ -803,6 +839,13 @@ let referenceObjectUrl: string | null = null;
 let referenceOpen = false;
 let referenceOpacity = 0.5;
 let referenceStatus = "";
+let referenceComparisonResult: ReferenceComparisonResult | null = null;
+let referenceComparisonPending = false;
+let referenceComparisonError = "";
+let referenceComparisonRequestId = 0;
+let referenceCompareAngle: (typeof captureViewAngles)[number] = "front";
+let referenceSearchBestView = false;
+let referenceBackgroundTolerance = 24;
 let captureResult: CapturedViewsResult | null = null;
 let capturePending = false;
 let captureError = "";
@@ -1102,6 +1145,7 @@ function revokeReferenceObjectUrl(): void {
 function ensureDesignSession(project: Project): void {
   if (activeDesignId === project.id && activeEngine) return;
   revokeReferenceObjectUrl();
+  referenceComparisonRequestId += 1;
   activeDesignId = project.id;
   activeEngine = new CommandEngine(project.level);
   storedGlbAssets = [];
@@ -1112,6 +1156,12 @@ function ensureDesignSession(project: Project): void {
   inspectorDrawerState = "half";
   referenceOpacity = 0.5;
   referenceStatus = "";
+  referenceComparisonResult = null;
+  referenceComparisonPending = false;
+  referenceComparisonError = "";
+  referenceCompareAngle = "front";
+  referenceSearchBestView = false;
+  referenceBackgroundTolerance = 24;
   captureResult = null;
   capturePending = false;
   captureError = "";
@@ -1192,6 +1242,10 @@ async function saveReferenceImage(file: File | undefined): Promise<void> {
   const projectId = activeDesignId;
   const project = projectId ? getProject(projectId) : undefined;
   if (!projectId || !project) return;
+  referenceComparisonRequestId += 1;
+  referenceComparisonResult = null;
+  referenceComparisonPending = false;
+  referenceComparisonError = "";
   if (!["image/png", "image/jpeg", "image/webp"].includes(file.type.toLowerCase())) {
     referenceStatus = t("referenceInvalid");
     render();
@@ -1241,6 +1295,10 @@ async function saveReferenceImage(file: File | undefined): Promise<void> {
 async function removeReferenceImage(): Promise<void> {
   const projectId = activeDesignId;
   if (!projectId) return;
+  referenceComparisonRequestId += 1;
+  referenceComparisonResult = null;
+  referenceComparisonPending = false;
+  referenceComparisonError = "";
   try {
     await deleteStoredReference(projectId);
     if (activeDesignId !== projectId) return;
@@ -1492,6 +1550,34 @@ async function performCaptureViews(request: CaptureViewsCommand, projectId: stri
   }
 }
 
+async function performReferenceComparison(request: CompareToReferenceCommand, projectId: string, actor: "user" | "console", requestId: number): Promise<void> {
+  try {
+    const reference = await readStoredReference(projectId);
+    if (!reference) throw new Error(t("referenceCompareNoImage"));
+    const module = await loadViewportModule();
+    const result = await module.compareDesignToReference(request, reference.blob);
+    const route = getRoute();
+    if (requestId !== referenceComparisonRequestId || activeDesignId !== projectId || route.kind !== "design" || route.id !== projectId) return;
+    referenceComparisonResult = result;
+    referenceComparisonError = t("referenceCompareComplete");
+    commandConsoleFeedback = t("referenceCompareComplete");
+    addActivity("compare_to_reference", actor, true);
+  } catch (error) {
+    const route = getRoute();
+    if (requestId !== referenceComparisonRequestId || activeDesignId !== projectId || route.kind !== "design" || route.id !== projectId) return;
+    referenceComparisonResult = null;
+    referenceComparisonError = `${t("referenceCompareFailed")} ${error instanceof Error ? error.message : String(error)}`;
+    commandConsoleFeedback = referenceComparisonError;
+    addActivity("compare_to_reference", actor, false);
+  } finally {
+    if (requestId === referenceComparisonRequestId && activeDesignId === projectId) {
+      referenceComparisonPending = false;
+      const route = getRoute();
+      if (route.kind === "design" && route.id === projectId) render();
+    }
+  }
+}
+
 function runEditorCommand(input: unknown, actor: "user" | "console"): OperationResult | null {
   if (!activeEngine || !activeDesignId) return null;
   if (designLoadInProgress === activeDesignId) {
@@ -1517,10 +1603,31 @@ function runEditorCommand(input: unknown, actor: "user" | "console"): OperationR
     void performCaptureViews(request, activeDesignId, actor);
     return result;
   }
+  if (commandName === "compare_to_reference") {
+    if (!result.ok) {
+      addActivity(commandName, actor, false);
+      commandConsoleFeedback = result.error.message;
+      render();
+      return result;
+    }
+    const request = compareToReferenceSchema.parse(input);
+    const requestId = ++referenceComparisonRequestId;
+    referenceComparisonResult = null;
+    referenceComparisonError = "";
+    referenceComparisonPending = true;
+    commandConsoleFeedback = t("referenceComparePending");
+    render();
+    void performReferenceComparison(request, activeDesignId, actor, requestId);
+    return result;
+  }
   addActivity(commandName, actor, result.ok);
   if (result.ok) {
     captureResult = null;
     captureError = "";
+    referenceComparisonRequestId += 1;
+    referenceComparisonResult = null;
+    referenceComparisonPending = false;
+    referenceComparisonError = "";
     const lastStep = result.steps[result.steps.length - 1];
     const nextIds = new Set(result.scene.objects.map((object) => object.id));
     hiddenObjectIds = new Set([...hiddenObjectIds].filter((id) => nextIds.has(id)));
@@ -1548,6 +1655,10 @@ function runHistoryAction(direction: "undo" | "redo"): void {
   if (!result.ok) {
     commandConsoleFeedback = t("undoUnavailable");
   } else {
+    referenceComparisonRequestId += 1;
+    referenceComparisonResult = null;
+    referenceComparisonPending = false;
+    referenceComparisonError = "";
     const existing = new Set(result.scene.objects.map((object) => object.id));
     hiddenObjectIds = new Set([...hiddenObjectIds].filter((id) => existing.has(id)));
     if (selectedObjectId && !existing.has(selectedObjectId)) selectedObjectId = null;
@@ -1637,10 +1748,31 @@ function renderActivityLog(): string {
   return `<ol class="activity-list">${activityLog.map((entry) => `<li class="${entry.success ? "is-success" : "is-error"}"><code>${escapeHtml(entry.command)}</code><span>${entry.actor === "console" ? t("actorConsole") : t("actorUser")}</span><span class="activity-result">${entry.success ? "✓" : "!"}</span></li>`).join("")}</ol>`;
 }
 
+function renderReferenceComparison(): string {
+  const result = referenceComparisonResult;
+  if (!result) return "";
+  const viewLabels: Record<(typeof captureViewAngles)[number], CopyKey> = {
+    front: "captureFront", back: "captureBack", left: "captureLeft", right: "captureRight", top: "captureTop", three_quarter: "captureThreeQuarter",
+  };
+  const formatRatio = (value: number): string => value.toLocaleString(activeLocale === "ar" ? "ar-EG" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2, numberingSystem: "latn" });
+  const viewScores = result.viewScores.map(({ view, score }) => `<li data-reference-view-score="${view}">${t(viewLabels[view])}: ${formatRatio(score)} (${numberFormat(Math.round(score * 100))}%)</li>`).join("");
+  const score = formatRatio(result.score);
+  const percentage = numberFormat(Math.round(result.score * 100));
+  const similarity = numberFormat(Math.round(result.aspectRatioSimilarity * 100));
+  return `<section class="reference-comparison-result" aria-labelledby="reference-comparison-heading"><h3 id="reference-comparison-heading">${t("referenceCompareScore")}: ${score} (${percentage}%)</h3><p>${t("referenceCompareBestAngle")}: ${t(viewLabels[result.view])} · IoU ${score}</p><p>${t("referenceCompareRatios")}: ${formatRatio(result.referenceAspectRatio)} / ${formatRatio(result.modelAspectRatio)} · ${t("referenceCompareAspectSimilarity")}: ${similarity}%</p><p>${result.backgroundMode === "alpha" ? t("referenceCompareAlpha") : t("referenceCompareEdge")}</p><figure class="reference-difference-figure"><img src="${escapeHtml(result.differenceDataUrl)}" alt="${t("referenceCompareAlt")}" width="${result.width}" height="${result.height}" /><figcaption><span class="reference-difference-missing">${t("referenceCompareMissing")}</span><span class="reference-difference-extra">${t("referenceCompareExtra")}</span></figcaption></figure><details class="reference-view-scores"><summary>${t("referenceCompareViews")}</summary><ul>${viewScores}</ul></details></section>`;
+}
+
 function renderReferencePanel(): string {
   if (!storedReferenceImage && !referencePanelOpen) return "";
   const hasReference = Boolean(storedReferenceImage && referenceObjectUrl);
-  return `<section class="reference-panel" aria-labelledby="reference-heading"><div class="reference-panel-heading"><h2 id="reference-heading">${t("referenceControls")}</h2>${storedReferenceImage ? `<span class="reference-file-name">${escapeHtml(storedReferenceImage.fileName)} · ${numberFormat(storedReferenceImage.width)} × ${numberFormat(storedReferenceImage.height)} px</span>` : ""}</div><input class="visually-hidden" id="reference-file" type="file" accept="image/png,image/jpeg,image/webp" aria-label="${storedReferenceImage ? t("replaceReference") : t("addReference")}" /><div class="reference-actions"><button class="button-secondary" type="button" data-action="choose-reference">${storedReferenceImage ? t("replaceReference") : t("addReference")}</button>${hasReference ? `<button class="button-secondary" type="button" data-action="toggle-reference">${referenceOpen ? t("hideReference") : t("showReference")}</button><button class="button-quiet" type="button" data-action="remove-reference">${t("removeReference")}</button>` : ""}</div>${hasReference ? `<label class="reference-opacity-field" for="reference-opacity"><span>${t("referenceOpacity")}</span><input id="reference-opacity" type="range" min="0" max="1" step="0.05" value="${referenceOpacity}" aria-label="${t("referenceOpacity")}" /></label>` : ""}<p class="reference-status" role="status" aria-live="polite">${escapeHtml(referenceStatus)}</p></section>`;
+  const viewLabels: Record<(typeof captureViewAngles)[number], CopyKey> = {
+    front: "captureFront", back: "captureBack", left: "captureLeft", right: "captureRight", top: "captureTop", three_quarter: "captureThreeQuarter",
+  };
+  const comparisonControls = hasReference
+    ? `<div class="reference-compare-controls"><label class="reference-compare-field"><span>${t("referenceCompareAngle")}</span><select id="reference-compare-angle">${captureViewAngles.map((view) => `<option value="${view}" ${referenceCompareAngle === view ? "selected" : ""}>${t(viewLabels[view])}</option>`).join("")}</select></label><label class="reference-compare-check"><input id="reference-compare-best" type="checkbox" ${referenceSearchBestView ? "checked" : ""} /><span>${t("referenceCompareBest")}</span></label><label class="reference-compare-field"><span>${t("referenceCompareTolerance")}</span><input id="reference-compare-tolerance" type="number" min="0" max="128" step="1" value="${referenceBackgroundTolerance}" inputmode="numeric" /></label><button class="button-primary" type="button" data-action="compare-reference" ${referenceComparisonPending ? "disabled" : ""}>${referenceComparisonPending ? t("referenceComparePending") : t("referenceCompareButton")}</button></div>`
+    : "";
+  const comparisonStatus = referenceComparisonPending ? t("referenceComparePending") : referenceComparisonError;
+  return `<section class="reference-panel" aria-labelledby="reference-heading"><div class="reference-panel-heading"><h2 id="reference-heading">${t("referenceControls")}</h2>${storedReferenceImage ? `<span class="reference-file-name">${escapeHtml(storedReferenceImage.fileName)} · ${numberFormat(storedReferenceImage.width)} × ${numberFormat(storedReferenceImage.height)} px</span>` : ""}</div><input class="visually-hidden" id="reference-file" type="file" accept="image/png,image/jpeg,image/webp" aria-label="${storedReferenceImage ? t("replaceReference") : t("addReference")}" /><div class="reference-actions"><button class="button-secondary" type="button" data-action="choose-reference">${storedReferenceImage ? t("replaceReference") : t("addReference")}</button>${hasReference ? `<button class="button-secondary" type="button" data-action="toggle-reference">${referenceOpen ? t("hideReference") : t("showReference")}</button><button class="button-quiet" type="button" data-action="remove-reference">${t("removeReference")}</button>` : ""}</div>${hasReference ? `<label class="reference-opacity-field" for="reference-opacity"><span>${t("referenceOpacity")}</span><input id="reference-opacity" type="range" min="0" max="1" step="0.05" value="${referenceOpacity}" aria-label="${t("referenceOpacity")}" /></label>${comparisonControls}` : ""}<p class="reference-status" role="status" aria-live="polite">${escapeHtml(referenceStatus)}</p><p class="reference-comparison-status" role="status" aria-live="polite">${escapeHtml(comparisonStatus)}</p>${renderReferenceComparison()}</section>`;
 }
 
 function renderCaptureControls(project: Project): string {
@@ -2513,6 +2645,13 @@ app.addEventListener("click", (event: MouseEvent) => {
     }
   } else if (action === "remove-reference") {
     void removeReferenceImage();
+  } else if (action === "compare-reference") {
+    runEditorCommand({
+      command: "compare_to_reference",
+      angle: referenceCompareAngle,
+      search_best_view: referenceSearchBestView,
+      background_tolerance: referenceBackgroundTolerance,
+    }, "user");
   } else if (action === "capture-views") {
     startCaptureViews();
   } else if (action === "clear-capture") {
@@ -2538,6 +2677,10 @@ app.addEventListener("click", (event: MouseEvent) => {
   } else if (action === "toggle-object-visibility") {
     const id = control.dataset.objectId;
     if (id && activeEngine?.getScene().objects.some((object) => object.id === id)) {
+      referenceComparisonRequestId += 1;
+      referenceComparisonResult = null;
+      referenceComparisonPending = false;
+      referenceComparisonError = "";
       if (hiddenObjectIds.has(id)) hiddenObjectIds.delete(id);
       else hiddenObjectIds.add(id);
       if (hiddenObjectIds.has(selectedObjectId ?? "")) selectedObjectId = null;
@@ -2618,6 +2761,10 @@ app.addEventListener("input", (event: Event) => {
     referenceOpacity = target.valueAsNumber;
     const image = app.querySelector<HTMLImageElement>(".reference-overlay img");
     if (image) image.style.opacity = String(referenceOpacity);
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === "reference-compare-tolerance") {
+    referenceBackgroundTolerance = target.valueAsNumber;
     return;
   }
   if (target instanceof HTMLInputElement && target.id === "capture-width") {
@@ -2738,6 +2885,14 @@ app.addEventListener("change", (event: Event) => {
     const file = target.files?.[0];
     target.value = "";
     if (file) void saveReferenceImage(file);
+    return;
+  }
+  if (target instanceof HTMLSelectElement && target.id === "reference-compare-angle") {
+    if (captureViewAngles.includes(target.value as (typeof captureViewAngles)[number])) referenceCompareAngle = target.value as (typeof captureViewAngles)[number];
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === "reference-compare-best") {
+    referenceSearchBestView = target.checked;
     return;
   }
   if (target instanceof HTMLSelectElement && target.id === "capture-target") {

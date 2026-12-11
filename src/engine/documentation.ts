@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { addPrimitiveSchema, batchCommandSchema, captureViewsSchema, deleteSchema, duplicateSchema, exportSchema, importGlbSchema, renameSchema, setMaterialSchema, setTransformSchema } from "./schemas";
+import { addPrimitiveSchema, batchCommandSchema, captureViewsSchema, compareToReferenceSchema, deleteSchema, duplicateSchema, exportSchema, importGlbSchema, renameSchema, setMaterialSchema, setTransformSchema } from "./schemas";
 import type { ExecutionMode } from "./engine";
 
 interface CommandDefinition {
@@ -57,6 +57,12 @@ const definitions: readonly CommandDefinition[] = [
     description: { ar: "التقاط زوايا أمامية وخلفية وجانبية وعلوية وثلاثية الأرباع لمجسم أو للمشهد، ضمن حد الصورة للمستوى؛ يعيد صور data URL وبيانات الكاميرا دائمًا، مع contact sheet اختيارية، دون تغيير كاميرا العرض.", en: "Capture front, back, side, top, and three-quarter views of one object or the scene within the level image limit; return image data URLs with camera metadata for every view, optionally include a contact sheet, and leave the viewer camera unchanged." },
     schema: captureViewsSchema,
     example: { command: "capture_views", object_id: "main-cube", views: ["front", "back", "three_quarter"], width: 512, height: 512, format: "png", contact_sheet: true },
+  },
+  {
+    name: "compare_to_reference",
+    description: { ar: "يقارن silhouette المشهد أو مجسم محدد بصورة المرجع المحلية المخزنة؛ يستخدم alpha أو يفصل خلفية لون الحواف بحد RGB من 0 إلى 128، ويعيد IoU من 0 إلى 1 ونسب الأبعاد وصورة فرق (أحمر للناقص وأزرق للزائد). لا يقيس الألوان أو التفاصيل الداخلية، ويمكنه البحث عن أفضل زاوية من الست.", en: "Compare a scene or selected object's silhouette with the locally stored reference image; use alpha or edge-color background separation with an RGB tolerance from 0 to 128, and return IoU from 0 to 1, aspect ratios, and a difference image (red missing, blue extra). It does not measure color or internal detail and can search all six views." },
+    schema: compareToReferenceSchema,
+    example: { command: "compare_to_reference", object_id: "main-cube", angle: "front", search_best_view: false, background_tolerance: 24 },
   },
   {
     name: "export",

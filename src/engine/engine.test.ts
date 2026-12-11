@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CommandEngine, get_environment, validateImageSize } from "./engine";
 import { checkGlbFileSize, checkObjectTriangleBudget, checkSceneTriangleBudget, LEVEL_LIMITS, PRIMITIVE_TRIANGLES } from "./limits";
 import { getCommandDocumentation } from "./documentation";
-import { captureViewsSchema } from "./schemas";
+import { captureViewsSchema, compareToReferenceSchema } from "./schemas";
 
 function fixedIds(): () => string {
   let next = 1;
@@ -116,6 +116,24 @@ describe("CommandEngine", () => {
     expect(engine.execute({ command: "batch", commands: [{ command: "capture_views" }] }).ok).toBe(false);
   });
 
+  it("validates compare_to_reference options and keeps scene state and history unchanged", () => {
+    const engine = new CommandEngine("weak", { idFactory: fixedIds() });
+    expect(engine.execute(addCube()).ok).toBe(true);
+    const before = engine.getScene();
+    expect(compareToReferenceSchema.parse({ command: "compare_to_reference" })).toMatchObject({
+      angle: "front",
+      search_best_view: false,
+      background_tolerance: 24,
+    });
+    const compared = engine.execute({ command: "compare_to_reference", object_id: "cube-1", search_best_view: true, background_tolerance: 32 });
+    expect(compared.ok).toBe(true);
+    expect(engine.getScene()).toEqual(before);
+    expect(engine.execute({ command: "compare_to_reference", background_tolerance: 129 }).ok).toBe(false);
+    expect(engine.execute({ command: "compare_to_reference", object_id: "missing" }).ok).toBe(false);
+    expect(engine.execute({ command: "batch", commands: [{ command: "compare_to_reference" }] }).ok).toBe(false);
+    expect(engine.undo().summary.objectCount).toBe(0);
+  });
+
   it("rolls an over-limit batch back atomically and reports the allowed/current scene totals", () => {
     const engine = new CommandEngine("weak", { idFactory: fixedIds() });
     const result = engine.execute({
@@ -174,7 +192,7 @@ describe("CommandEngine", () => {
 
   it("generates strict JSON Schema directly from the validated command schemas", () => {
     const docs = getCommandDocumentation();
-    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "import_glb", "capture_views", "export", "batch"]);
+    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "import_glb", "capture_views", "compare_to_reference", "export", "batch"]);
     const addSchema = docs[0]?.schema;
     expect(addSchema?.type).toBe("object");
     expect(addSchema?.additionalProperties).toBe(false);
@@ -185,6 +203,9 @@ describe("CommandEngine", () => {
     const exportDocs = docs.find((item) => item.name === "export");
     expect(exportDocs?.schema.properties).toHaveProperty("format");
     expect(exportDocs?.description.en).toContain("remote FBX conversion");
+    const compareDocs = docs.find((item) => item.name === "compare_to_reference");
+    expect(compareDocs?.schema.properties).toHaveProperty("search_best_view");
+    expect(compareDocs?.description.en).toContain("does not measure color or internal detail");
   });
 
   it("rejects invalid persisted states and accepts a valid scene document", () => {

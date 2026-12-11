@@ -7,7 +7,8 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/addons/shaders/FXAAShader.js";
 import type { PrimitiveType } from "./engine/limits";
 import type { DesignViewportBridge } from "./design-bridge";
-import type { CaptureViewAngle, CaptureViewsCommand, Transform } from "./engine/schemas";
+import type { CaptureViewAngle, CaptureViewsCommand, CompareToReferenceCommand, Transform } from "./engine/schemas";
+import { alphaPixelsToSilhouette, compareSilhouettes, extractReferenceSilhouette } from "./engine/reference-comparison";
 import { parseGlbBlob } from "./glb-import";
 import { emptyMetrics, getViewportMetrics, updateViewportMetrics, type ViewportMetrics } from "./renderer-metrics";
 import type { ExportFile, ExportOptions } from "./exporters";
@@ -29,6 +30,20 @@ export interface CapturedViewsResult {
   height: number;
   views: CapturedView[];
   contactSheet?: { dataUrl: string; width: number; height: number };
+}
+
+export interface ReferenceComparisonResult {
+  view: CaptureViewAngle;
+  score: number;
+  iou: number;
+  referenceAspectRatio: number;
+  modelAspectRatio: number;
+  aspectRatioSimilarity: number;
+  backgroundMode: "alpha" | "edge";
+  width: number;
+  height: number;
+  differenceDataUrl: string;
+  viewScores: Array<{ view: CaptureViewAngle; score: number }>;
 }
 
 function readCssColor(host: HTMLElement, property: string, fallback: string): THREE.Color {
@@ -445,6 +460,175 @@ class DesignViewport {
     }
   }
 
+  async compareToReference(request: CompareToReferenceCommand, referenceBlob: Blob): Promise<ReferenceComparisonResult> {
+    const renderer = this.renderer;
+    if (!renderer || !this.scene || !this.camera || this.contextLost) throw new Error("The 3D renderer is not ready for comparison.");
+    if (this.captureInProgress) throw new Error("Another off-screen render is already in progress.");
+    if (request.object_id && this.pendingAssetLoads.has(request.object_id)) throw new Error("Wait for the selected GLB model to finish loading before comparison.");
+    if (!request.object_id && this.pendingAssetLoads.size > 0) throw new Error("Wait for imported GLB models to finish loading before comparison.");
+
+    const selected = request.object_id ? this.meshes.get(request.object_id) : undefined;
+    if (request.object_id && !selected) throw new Error(`Object "${request.object_id}" is not available in the viewport.`);
+    if (request.object_id && selected && !selected.visible) throw new Error("The selected object is hidden; show it before comparison.");
+    const sourceRoots = request.object_id
+      ? [selected!]
+      : Array.from(this.meshes.values()).filter((object) => object.visible);
+    if (sourceRoots.length === 0) throw new Error("There are no visible models to compare.");
+
+    const size = 256;
+    const canvas = document.createElement("canvas");
+    let bitmap: ImageBitmap | null = null;
+    let referencePixels: ImageData | null = null;
+    let comparisonScene: THREE.Scene | null = null;
+    let silhouetteMaterial: THREE.MeshBasicMaterial | null = null;
+    let target: THREE.WebGLRenderTarget | null = null;
+    let rendererStateCaptured = false;
+    const previousTarget = renderer.getRenderTarget();
+    const previousViewport = renderer.getViewport(new THREE.Vector4());
+    const previousScissor = renderer.getScissor(new THREE.Vector4());
+    const previousScissorTest = renderer.getScissorTest();
+    const previousClearColor = renderer.getClearColor(new THREE.Color()).clone();
+    const previousClearAlpha = renderer.getClearAlpha();
+    const previousAutoClear = renderer.autoClear;
+    const resultCanvas = document.createElement("canvas");
+    this.captureInProgress = true;
+    this.renderAfterCapture = false;
+
+    try {
+      if (typeof createImageBitmap !== "function") throw new Error("This browser cannot decode the stored reference image.");
+      bitmap = await createImageBitmap(referenceBlob);
+      const scale = Math.min(1, size / bitmap.width, size / bitmap.height);
+      const referenceWidth = Math.max(1, Math.round(bitmap.width * scale));
+      const referenceHeight = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.width = referenceWidth;
+      canvas.height = referenceHeight;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Could not read the stored reference image.");
+      context.clearRect(0, 0, referenceWidth, referenceHeight);
+      context.drawImage(bitmap, 0, 0, referenceWidth, referenceHeight);
+      referencePixels = context.getImageData(0, 0, referenceWidth, referenceHeight);
+      bitmap.close();
+      bitmap = null;
+      const extractedReference = extractReferenceSilhouette(referencePixels.data, referenceWidth, referenceHeight, request.background_tolerance);
+      if (!extractedReference.silhouette.data.some((value) => value === 1)) throw new Error("No foreground silhouette was found in the reference image. Adjust its background or tolerance.");
+
+      comparisonScene = new THREE.Scene();
+      silhouetteMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false });
+      const clonedRoots = sourceRoots.map((root) => root.clone(true));
+      for (const root of clonedRoots) {
+        root.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (mesh.isMesh) mesh.material = silhouetteMaterial!;
+        });
+        comparisonScene!.add(root);
+      }
+      comparisonScene.updateMatrixWorld(true);
+      const bounds = new THREE.Box3();
+      clonedRoots.forEach((root) => bounds.expandByObject(root));
+      if (bounds.isEmpty()) throw new Error("The selected model has no renderable bounds.");
+      const center = bounds.getCenter(new THREE.Vector3());
+      const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+      const radius = Math.max(sphere.radius, 0.01);
+      const halfSize = radius * 1.08;
+      const distance = Math.max(0.1, radius * 3);
+      const near = 0.01;
+      const far = distance + radius * 4;
+      const directionByView: Readonly<Record<CaptureViewAngle, THREE.Vector3>> = {
+        front: new THREE.Vector3(0, 0, 1),
+        back: new THREE.Vector3(0, 0, -1),
+        left: new THREE.Vector3(-1, 0, 0),
+        right: new THREE.Vector3(1, 0, 0),
+        top: new THREE.Vector3(0, 1, 0),
+        three_quarter: new THREE.Vector3(1, 0.72, 1).normalize(),
+      };
+      target = new THREE.WebGLRenderTarget(size, size, {
+        format: THREE.RGBAFormat,
+        type: THREE.UnsignedByteType,
+        depthBuffer: true,
+        stencilBuffer: false,
+        generateMipmaps: false,
+        minFilter: THREE.NearestFilter,
+        magFilter: THREE.NearestFilter,
+      });
+      rendererStateCaptured = true;
+      renderer.autoClear = true;
+      renderer.setRenderTarget(target);
+      renderer.setViewport(0, 0, size, size);
+      renderer.setScissorTest(false);
+      renderer.setClearColor(0x000000, 0);
+
+      const angles: readonly CaptureViewAngle[] = request.search_best_view
+        ? ["front", "back", "left", "right", "top", "three_quarter"]
+        : [request.angle];
+      const scoredViews: Array<{ view: CaptureViewAngle; comparison: ReturnType<typeof compareSilhouettes> }> = [];
+      for (const view of angles) {
+        const camera = new THREE.OrthographicCamera(-halfSize, halfSize, halfSize, -halfSize, near, far);
+        if (view === "top") camera.up.set(0, 0, -1);
+        camera.position.copy(center).addScaledVector(directionByView[view], distance);
+        camera.lookAt(center);
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld(true);
+        renderer.setRenderTarget(target);
+        renderer.setViewport(0, 0, size, size);
+        renderer.clear(true, true, true);
+        renderer.render(comparisonScene, camera);
+        const pixels = new Uint8Array(size * size * 4);
+        await renderer.readRenderTargetPixelsAsync(target, 0, 0, size, size, pixels);
+        flipPixelRows(pixels, size, size);
+        const modelSilhouette = alphaPixelsToSilhouette(pixels, size, size);
+        const comparison = compareSilhouettes(extractedReference.silhouette, modelSilhouette, size);
+        scoredViews.push({ view, comparison });
+      }
+
+      const best = scoredViews.reduce((current, candidate) => candidate.comparison.score > current.comparison.score ? candidate : current);
+      resultCanvas.width = size;
+      resultCanvas.height = size;
+      const resultContext = resultCanvas.getContext("2d");
+      if (!resultContext) throw new Error("Could not create the reference difference image.");
+      const differencePixels = new Uint8ClampedArray(best.comparison.differenceRgba.length);
+      differencePixels.set(best.comparison.differenceRgba);
+      resultContext.putImageData(new ImageData(differencePixels, size, size), 0, 0);
+      return {
+        view: best.view,
+        score: best.comparison.score,
+        iou: best.comparison.iou,
+        referenceAspectRatio: best.comparison.referenceAspectRatio,
+        modelAspectRatio: best.comparison.modelAspectRatio,
+        aspectRatioSimilarity: best.comparison.aspectRatioSimilarity,
+        backgroundMode: extractedReference.mode,
+        width: size,
+        height: size,
+        differenceDataUrl: resultCanvas.toDataURL("image/png"),
+        viewScores: scoredViews.map(({ view, comparison }) => ({ view, score: comparison.score })),
+      };
+    } finally {
+      try {
+        if (rendererStateCaptured && this.renderer === renderer) {
+          renderer.setRenderTarget(previousTarget);
+          renderer.setViewport(previousViewport);
+          renderer.setScissor(previousScissor);
+          renderer.setScissorTest(previousScissorTest);
+          renderer.setClearColor(previousClearColor, previousClearAlpha);
+          renderer.autoClear = previousAutoClear;
+        }
+      } finally {
+        bitmap?.close();
+        canvas.width = 0;
+        canvas.height = 0;
+        resultCanvas.width = 0;
+        resultCanvas.height = 0;
+        comparisonScene?.clear();
+        silhouetteMaterial?.dispose();
+        target?.dispose();
+        this.captureInProgress = false;
+        if (this.renderAfterCapture) {
+          this.renderAfterCapture = false;
+          this.scheduleRender();
+        }
+      }
+    }
+  }
+
   private initialize(): boolean {
     const host = this.host;
     if (!host) return false;
@@ -797,6 +981,11 @@ export async function exportDesignGlb(): Promise<void> {
 export async function captureDesignViews(request: CaptureViewsCommand, maxImageDimension: number): Promise<CapturedViewsResult> {
   if (!activeViewport) throw new Error("The 3D scene is not ready yet.");
   return activeViewport.captureViews(request, maxImageDimension);
+}
+
+export async function compareDesignToReference(request: CompareToReferenceCommand, referenceBlob: Blob): Promise<ReferenceComparisonResult> {
+  if (!activeViewport) throw new Error("The 3D scene is not ready yet.");
+  return activeViewport.compareToReference(request, referenceBlob);
 }
 
 export function getDesignWebGLRenderer(): THREE.WebGLRenderer | null {

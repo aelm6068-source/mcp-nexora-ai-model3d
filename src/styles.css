@@ -3591,11 +3591,144 @@ main,
 
 .reference-opacity-field input {
   inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  margin: 0;
+  box-sizing: border-box;
   accent-color: var(--accent-strong);
 }
 
+.reference-compare-controls {
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  align-items: end;
+  gap: 10px;
+}
+
+.reference-compare-field {
+  display: grid;
+  min-inline-size: 0;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.reference-compare-field input,
+.reference-compare-field select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  background: var(--surface);
+}
+
+.reference-compare-check {
+  display: flex;
+  min-inline-size: 0;
+  min-block-size: 40px;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.reference-compare-check input {
+  flex: 0 0 auto;
+  accent-color: var(--accent-strong);
+}
+
+.reference-compare-controls .button-primary {
+  min-inline-size: 0;
+  min-block-size: 42px;
+}
+
+.reference-comparison-result {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--border);
+}
+
+.reference-comparison-result h3,
+.reference-comparison-result p {
+  min-inline-size: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.reference-comparison-result h3 {
+  font-size: 14px;
+}
+
+.reference-comparison-result p,
+.reference-view-scores {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.reference-difference-figure {
+  display: grid;
+  min-inline-size: 0;
+  justify-items: start;
+  gap: 6px;
+  margin: 0;
+}
+
+.reference-difference-figure img {
+  display: block;
+  inline-size: min(100%, 256px);
+  block-size: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.reference-difference-figure figcaption {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.reference-difference-figure figcaption span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.reference-difference-figure figcaption span::before {
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 2px;
+  content: "";
+}
+
+.reference-difference-missing::before {
+  background: #e53935;
+}
+
+.reference-difference-extra::before {
+  background: #1e88e5;
+}
+
+.reference-view-scores ul {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 6px 0 0;
+  padding-inline-start: 18px;
+}
+
 .reference-status,
-.capture-status {
+.capture-status,
+.reference-comparison-status {
   min-block-size: 0;
   margin: 0;
   color: var(--muted);
@@ -3605,7 +3738,8 @@ main,
 }
 
 .reference-status:empty,
-.capture-status:empty {
+.capture-status:empty,
+.reference-comparison-status:empty {
   display: none;
 }
 

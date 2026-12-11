@@ -117,6 +117,47 @@ function makePixelPng(): Buffer {
   ]);
 }
 
+function makeSilhouettePng(): Buffer {
+  const width = 64;
+  const height = 64;
+  const raw = Buffer.alloc(height * (1 + width * 4));
+  for (let y = 0; y < height; y += 1) {
+    const rowOffset = y * (1 + width * 4);
+    raw[rowOffset] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const inside = x >= 16 && x < 48 && y >= 16 && y < 48;
+      raw.set([255, 255, 255, inside ? 255 : 0], rowOffset + 1 + x * 4);
+    }
+  }
+  const crc32 = (bytes: Buffer): number => {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (name: string, data: Buffer): Buffer => {
+    const type = Buffer.from(name, "ascii");
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const checksum = Buffer.alloc(4);
+    checksum.writeUInt32BE(crc32(Buffer.concat([type, data])));
+    return Buffer.concat([length, type, data, checksum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
 async function readStoredGlbAssets(page: Page, projectId: string): Promise<Array<{ fileName: string; originalSize: number; optimizedSize: number }>> {
   return page.evaluate((id) => new Promise((resolve) => {
     const opening = indexedDB.open("nexora-designs");
@@ -494,6 +535,48 @@ test("capture_views exports PNG and JPEG offscreen without moving the user camer
     await page.locator(`[data-action="confirm-delete"][data-project-id="${projectId}"]`).click();
     await expect(page.locator(".project-card")).toHaveCount(0);
     await expect.poll(async () => readStoredReference(page, projectId)).toBeNull();
+  } finally {
+    await context.close();
+  }
+});
+
+test("compare_to_reference shows the IoU, difference legend, and six-view scores without changing the scene or camera", async ({ browser }) => {
+  const context = await browser.newContext(browserOptions);
+  await context.addInitScript(() => localStorage.setItem("nexora-locale", "en"));
+  const page = await context.newPage();
+  try {
+    const projectId = await createWeakProject(page, "Reference comparison");
+    await openCommandConsole(page);
+    await runConsoleCommand(page, { command: "add_primitive", primitive: "cube", id: "comparison-cube", name: "Comparison cube" });
+    await expect(page.locator(".command-console-feedback")).toContainText("Command completed");
+    await page.locator('[data-action="close-command-console"]').click();
+
+    const canvas = page.locator(".viewport-host canvas");
+    await expect(canvas).toHaveAttribute("data-camera-position", /,/);
+    const cameraPositionBefore = await canvas.getAttribute("data-camera-position");
+    const cameraTargetBefore = await canvas.getAttribute("data-camera-target");
+    await openSecondaryAction(page, "open-reference-panel");
+    await page.locator("#reference-file").setInputFiles({ name: "cube-silhouette.png", mimeType: "image/png", buffer: makeSilhouettePng() });
+    await expect(page.locator(".reference-overlay img")).toBeVisible();
+    await expect(page.locator(".reference-compare-controls")).toBeVisible();
+    await expect(page.locator("#reference-compare-angle")).toHaveValue("front");
+    await page.locator("#reference-compare-best").check();
+
+    await page.locator('[data-action="compare-reference"]').click();
+    await expect(page.locator(".reference-comparison-result")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(".reference-comparison-status")).toContainText("Silhouette comparison completed");
+    const scoreText = await page.locator(".reference-comparison-result h3").innerText();
+    const percentage = Number(scoreText.match(/\(([0-9]+)%\)/)?.[1] ?? 0);
+    expect(percentage).toBeGreaterThan(90);
+    expect(scoreText).toMatch(/\d+\.\d+/);
+    await expect(page.locator(".reference-difference-figure img")).toHaveAttribute("src", /^data:image\/png;base64,/);
+    await expect(page.locator(".reference-difference-figure img")).toHaveJSProperty("naturalWidth", 256);
+    await expect(page.locator(".reference-difference-missing")).toContainText("Missing");
+    await expect(page.locator(".reference-difference-extra")).toContainText("Extra");
+    await expect(page.locator("[data-reference-view-score]")).toHaveCount(6);
+    await expect.poll(async () => (await readStoredDesign(page, projectId))?.scene.objects.map((object) => object.id)).toEqual(["comparison-cube"]);
+    await expect(canvas).toHaveAttribute("data-camera-position", cameraPositionBefore!);
+    await expect(canvas).toHaveAttribute("data-camera-target", cameraTargetBefore!);
   } finally {
     await context.close();
   }
