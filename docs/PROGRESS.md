@@ -147,7 +147,7 @@
 
 ## المرحلة O — التصدير (`stage-7b`) — 2026-12-11
 
-**الحالة:** اجتازت القبول المحلي؛ اكتمل التصدير المحلي وخدمة تحويل FBX الاختيارية وواجهة الإعداد. ينتظر توثيق commit والوسم ونتيجة محاولة النشر الوحيدة بعد الدفع.
+**الحالة:** اجتازت القبول المحلي؛ دُفع commit `6ad3ac6` والوسم `stage-7b` إلى GitHub، ونُشرت معاينة التطبيق بنجاح بعد البناء. خدمة التحويل لم تُنشر.
 
 أضيفت نافذة تصدير موحدة لـGLB وglTF وOBJ/MTL وSTL وPLY، مع الاسم ومحور Y-up/Z-up والوحدة وتضمين الخامات. تُحمّل مصدّرات Three.js عند الطلب. أُنشئ MTL محليًا بأسماء خامات فريدة، ويطابق `usemtl` الملف؛ وعند تعطيل الخامات لا يصدر OBJ ملف MTL. لم يُضف USDZ لعدم اختيار مصدّر Three.js مستقر مناسب في هذا المسار.
 
@@ -157,4 +157,5 @@
 
 **القرارات والمراجع:** سُجلت الاختيارات والبدائل وروابط المراجع الرسمية في `docs/DECISIONS.md`؛ وتضم مراجع Three.js exporters وBlender FBX وNode child_process وDocker Compose وMDN CORS وKhronos glTF.
 
-**الالتزام والوسم والنشر:** يضاف رابط commit `stage-7b` والوسم ونتيجة محاولة النشر الواحدة هنا بعد تثبيت المرحلة ودفعها.
+
+**الالتزام والوسم والنشر:** [`6ad3ac6`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/6ad3ac6)، [`stage-7b`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-7b). دُفع `main` والوسم إلى GitHub. بعد إعادة بناء الإنتاج والتحقق من معرّف البناء `6ad3ac6`، نجحت محاولة النشر الوحيدة عبر Wrangler `4.172.0` على https://e0020d2f.mcp-nexora-ai-model3d.pages.dev؛ تحقق HTTP 200. رابط الفرع: https://preview.mcp-nexora-ai-model3d.pages.dev. لم تُنشر خدمة التحويل.
