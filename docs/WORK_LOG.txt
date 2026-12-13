@@ -122,3 +122,11 @@
 2026-12-13 | stage-8c session status | ألغيت الجلسة الأقدم؛ قد تبقى جلستان من محاولتي Chromium حتى TTL الافتراضي 24 ساعة لعدم توفر بيانات الإدارة. لم تُطبع أسرار. التفاصيل في `docs/SECURITY_NOTES.md`.
 2026-12-13 | stage-8c final records | وُثّق أن T غير مكتملة، مع استمرار `observability.enabled = false` وعدم إعادة نشر Worker؛ بناء/commit/tag/push ونشر Pages النهائي الواحد يجري استكماله بعد التوثيق.
 2026-12-13 | stage-8c pre-commit build | نجح `npm run build`، وتحقق ظهور build id `d8ae29d` في `dist/sw.js` وحزمة التطبيق؛ سيعاد البناء بعد تثبيت commit المرحلة.
+
+2026-12-13 | stage-8c CORS repair | أضفت sessionCors لردود /api/sessions ومساراتها، مع ACAO للأصل المسموح فقط وVary: Origin و403 للأصل غير المسموح؛ أبقيت MCP وWebSocket دون تغيير.
+2026-12-13 | stage-8c local tests | نجح npm run test:worker (9/9)، وnpm run typecheck:worker، وnpm run typecheck؛ نجح Chromium المحلي من Pages إلى wrangler dev (1/1) بإنشاء جلسة محلية وإلغائها، وأُعيد بعد النشر.
+2026-12-13 | stage-8c Worker deploy | بعد نجاح الاختبار المحلي نُشر Worker مرة واحدة؛ version 3b56b905-5af2-4fbd-b3fb-0a650abc5554، 917.63 KiB / 176.06 KiB gzip؛ ظلت observability.enabled = false.
+2026-12-13 | stage-8c deployed CORS checks | /health أعاد 200؛ GET لإدارة جلسة مجهولة من Origin مسموح أعاد 404 مع ACAO وVary، ومن Origin مرفوض أعاد 403 بلا ACAO ومع Vary؛ لم يُنشر Worker مرة أخرى.
+2026-12-13 | stage-8c live T attempt | تعذر Chromium على Pages الإنتاجية؛ ظهر تطبيق preview، ثم انتهى سيناريو T برسالة عامة عند مرحلة التصميم/الجلسة. لم تسجل المحاولة بيانات جلسة أو نتيجة إلغاء؛ لا يمكن تأكيد إن كان POST قد أنشأ جلسة أو إن كانت قد أُلغيت. لم تُرسل محاولة إنشاء أخرى.
+2026-12-13 | stage-8c temporary cleanup | حذفت scripts/.stage8c-live.mjs بعد المحاولة. لم يتغير كود Pages، لذلك لم يُنشر Pages.
+2026-12-13 | stage-8c documentation | حدّثت docs/PROGRESS.md وdocs/WORK_LOG.txt وdocs/DECISIONS.md وdocs/SECURITY_NOTES.md لتفصل نجاح إصلاح CORS والاختبارات والنشر عن عدم اكتمال T الحية.

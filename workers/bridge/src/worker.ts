@@ -49,6 +49,16 @@ function corsPreflight(origin: string | null, env: Env, mcp = false): Response {
   return new Response(null, { status: 204, headers });
 }
 
+function sessionCors(response: Response, origin: string | null, env: Env): Response {
+  const headers = new Headers(response.headers);
+  const vary = (headers.get("vary") ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+  if (!vary.some((value) => value.toLowerCase() === "origin")) vary.push("Origin");
+  headers.set("vary", vary.join(", "));
+  if (allowedAppOrigin(origin, env)) headers.set("access-control-allow-origin", origin!);
+  else headers.delete("access-control-allow-origin");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 function sessionStub(env: Env, id: string): DurableStub {
   if (!ID_RE.test(id)) throw new Error("invalid session id");
   return env.SESSIONS.get(env.SESSIONS.idFromName(id));
@@ -228,17 +238,31 @@ async function apiRequest(request: Request, env: Env, origin: string | null): Pr
 async function fetchHandler(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const origin = request.headers.get("Origin");
+  const isSessionApi = url.pathname === "/api/sessions" || url.pathname.startsWith("/api/sessions/");
   const isMcp = url.pathname.startsWith("/mcp/");
-  if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") return json({ error: "HTTPS_REQUIRED" }, 426, origin, isMcp);
-  if (request.method === "OPTIONS") return corsPreflight(origin, env, isMcp);
+  if (isSessionApi && !allowedAppOrigin(origin, env)) return sessionCors(json({ error: "ORIGIN_REJECTED" }, 403), origin, env);
+  if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+    const response = json({ error: "HTTPS_REQUIRED" }, 426, origin, isMcp);
+    return isSessionApi ? sessionCors(response, origin, env) : response;
+  }
+  if (request.method === "OPTIONS") {
+    const response = corsPreflight(origin, env, isMcp);
+    return isSessionApi ? sessionCors(response, origin, env) : response;
+  }
   const ws = url.pathname.match(WS_PATH_RE);
   if (ws) {
     if (!ID_RE.test(ws[1]!) || !allowedAppOrigin(origin, env)) return json({ error: "ORIGIN_REJECTED" }, 403);
     return await sessionStub(env, ws[1]!).fetch(internalRequest("/internal/browser-socket", undefined, request.headers));
   }
-  if (url.pathname === "/api/sessions" || SESSION_PATH_RE.test(url.pathname)) {
-    if (!allowedAppOrigin(origin, env)) return json({ error: "ORIGIN_REJECTED" }, 403, origin);
-    return apiRequest(request, env, origin);
+  if (isSessionApi) {
+    try {
+      return sessionCors(await apiRequest(request, env, origin), origin, env);
+    } catch (error) {
+      const response = error instanceof SyntaxError
+        ? json({ error: "INVALID_REQUEST" }, 400)
+        : json({ error: "INTERNAL_ERROR" }, 500);
+      return sessionCors(response, origin, env);
+    }
   }
   const mcp = url.pathname.match(MCP_PATH_RE);
   if (mcp && (request.method === "POST" || request.method === "GET")) {
