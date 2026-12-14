@@ -70,7 +70,8 @@ test("MCP session stays hidden, rotates on expiry, copies both connection modes,
       createCount += 1;
       currentSecret = secrets[0]!;
       expiresAt = Date.now() + 4_500;
-      await route.fulfill({ status: 201, headers, body: JSON.stringify({ id: sessionId, secret: currentSecret, manageToken, expiresAt, ttlHours: 1 }) });
+      const input = request.postDataJSON() as { projectId?: string; projectToken?: string };
+      await route.fulfill({ status: 201, headers, body: JSON.stringify({ id: sessionId, secret: currentSecret, manageToken, projectId: input.projectId, projectToken: input.projectToken, expiresAt, ttlHours: 1 }) });
       return;
     }
     if (url.pathname === `/api/sessions/${sessionId}` && request.method() === "GET") {
@@ -90,6 +91,15 @@ test("MCP session stays hidden, rotates on expiry, copies both connection modes,
       return;
     }
     await route.fulfill({ status: 404, headers, body: JSON.stringify({ error: "NOT_FOUND" }) });
+  });
+
+  await page.route(`${workerOrigin}/api/projects/**`, async (route) => {
+    const projectId = new URL(route.request().url()).pathname.split("/").at(-1) ?? "project-test";
+    if (route.request().method() === "GET") {
+      await route.fulfill({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId, revision: 0, scene: { level: "weak", objects: [] }, hash: "empty-scene", savedAt: Date.now() }) });
+      return;
+    }
+    await route.fulfill({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ ok: true }) });
   });
 
   await page.goto("/#/new");

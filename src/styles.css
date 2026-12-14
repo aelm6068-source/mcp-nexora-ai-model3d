@@ -4449,3 +4449,30 @@ main,
     transform: translateY(-50%);
   }
 }
+
+.cloud-sync-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 0.78rem;
+}
+
+.cloud-sync-bar [data-cloud-status] {
+  overflow-wrap: anywhere;
+}
+
+.cloud-sync-bar [data-state="saved"] {
+  color: var(--success);
+}
+
+.cloud-delete-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}

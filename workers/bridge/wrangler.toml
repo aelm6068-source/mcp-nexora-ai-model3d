@@ -14,6 +14,14 @@ ALLOWED_ORIGINS = "https://mcp-nexora-ai-model3d.pages.dev,https://preview.mcp-n
 name = "SESSIONS"
 class_name = "Session"
 
+[[durable_objects.bindings]]
+name = "PROJECTS"
+class_name = "ProjectState"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Session"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["ProjectState"]

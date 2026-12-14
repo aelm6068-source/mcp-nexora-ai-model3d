@@ -62,9 +62,11 @@ function makeRequest(path: string, method: string, origin: string, body?: string
 
 async function send(path: string, method: string, origin: string, scenario: Scenario = "normal", body?: string, headers?: Record<string, string>): Promise<Response> {
   const namespace = new FakeNamespace(scenario);
+  const projects = new FakeNamespace(scenario);
   const response = await workerFetch(makeRequest(path, method, origin, body, headers), {
     ALLOWED_ORIGINS: allowedOrigin,
     SESSIONS: namespace,
+    PROJECTS: projects,
   });
   return response;
 }

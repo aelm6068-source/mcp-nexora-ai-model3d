@@ -19,6 +19,10 @@
     "title": "Redo / إعادة",
     "description": "Redo the last undone engine operation in the open app. / أعد آخر عملية تم التراجع عنها داخل التطبيق المفتوح."
   },
+  "get_job": {
+    "title": "Get job / متابعة مهمة",
+    "description": "Check the status and result of a heavy renderer job using its job_id. / افحص حالة ونتيجة مهمة ثقيلة باستخدام job_id."
+  },
   "capture_views": {
     "title": "Capture views / التقاط زوايا",
     "description": "Capture up to three views of the active scene or object as MCP JPEG images no larger than 512 pixels per side. / التقط حتى ثلاث زوايا للمشهد أو المجسم بصور JPEG عبر MCP لا يتجاوز ضلعها 512 بكسل."

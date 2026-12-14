@@ -2,14 +2,16 @@ import "./styles.css";
 import { getViewportMetrics } from "./renderer-metrics";
 import { checkGlbFileSize, LEVEL_LIMITS, QUALITY_LEVELS, type QualityLevel } from "./engine/limits";
 import { CommandEngine, type OperationResult } from "./engine/engine";
+import { hashSceneState } from "./engine/hash";
 import { captureViewAngles, captureViewsSchema, compareToReferenceSchema, executeCommandsInputSchema, mcpCaptureViewsSchema, mcpCompareToReferenceSchema, mcpImportGlbSchema, type CaptureViewsCommand, type CompareToReferenceCommand, type Material, type Transform } from "./engine/schemas";
 import type { DesignViewportBridge, EditorTool } from "./design-bridge";
-import { deleteStoredAsset, deleteStoredAssets, deleteStoredDesign, deleteStoredReference, readStoredAssets, readStoredDesign, readStoredReference, writeStoredAsset, writeStoredDesign, writeStoredReference, type StoredDesign, type StoredGlbAsset, type StoredProjectMetadata, type StoredReferenceImage } from "./design-storage";
+import { deleteOfflineCommand, deleteOfflineCommands, deleteStoredAsset, deleteStoredAssets, deleteStoredCloudProject, deleteStoredDesign, deleteStoredReference, enqueueOfflineCommand, readOfflineCommands, readStoredAssets, readStoredCloudProject, readStoredDesign, readStoredReference, writeStoredAsset, writeStoredCloudProject, writeStoredDesign, writeStoredReference, type StoredCloudProject, type StoredDesign, type StoredGlbAsset, type StoredProjectMetadata, type StoredReferenceImage } from "./design-storage";
 import type { GlbPreparationResult } from "./glb-import";
 import type { ImportSource } from "./engine/schemas";
 import type { CapturedViewsResult, ReferenceComparisonResult } from "./renderer";
 import type { ExportAxis, ExportFormat, ExportOptions, ExportUnit } from "./exporters";
 import { AiBridgeClient, DEFAULT_BRIDGE_ORIGIN, type BridgeSession, type BridgeStatus, type ConnectionState } from "./ai-bridge-client";
+import { CloudProjectClient, type CloudConnectionState, type CloudSnapshot } from "./cloud-project-client";
 import type { BrowserRequest } from "./ai-bridge-protocol";
 
 type ThemeId = "coral" | "paper" | "sun" | "night";
@@ -25,7 +27,7 @@ type Route =
 const bridgeCopy = {
   ar: {
     bridgeTitle: "ربط الذكاء الاصطناعي",
-    bridgeDescription: "اربط عميل MCP بالمحرر المفتوح؛ المحرك والعارض المحليان هما مصدر الحقيقة.",
+    bridgeDescription: "تُحفظ تغييرات المشهد على السحابة تلقائيًا، ويظل العارض مفتوحًا للأدوات التي تحتاج الرسم.",
     bridgeAction: "ربط الذكاء الاصطناعي",
     bridgeManage: "إدارة اتصال AI",
     bridgeExpand: "فتح إعدادات الاتصال",
@@ -72,10 +74,21 @@ const bridgeCopy = {
     bridgeOpenProject: "افتح التصميم في هذا التبويب واضغط ربط الذكاء الاصطناعي.",
     bridgeHelp: "إرشادات اتصال MCP",
     bridgeClientHint: "رابط MCP الأساسي هو الخيار الافتراضي. خيار Bearer اختياري ويستخدم عنوان الجلسة نفسه.",
+    cloudUnlinked: "هذا المشروع محفوظ على هذا الجهاز فقط.",
+    cloudSaved: "محفوظ على السحابة",
+    cloudSaving: "جارٍ الحفظ على السحابة…",
+    cloudOffline: "غير متصل — التعديلات محفوظة محليًا وفي انتظار المزامنة.",
+    cloudFailed: "تعذر الحفظ على السحابة؛ احتُفظ بالتعديل محليًا.",
+    cloudQueued: "تعديلات غير متصلة بانتظار المزامنة.",
+    cloudDelete: "احذف نسخة السحابة",
+    cloudDeleteConfirm: "سيُحذف مشهد السحابة وسجل مراجعاته نهائيًا. سيبقى المشروع المحلي. هل تريد المتابعة؟",
+    cloudDeleted: "حُذفت نسخة السحابة؛ بقي المشروع المحلي.",
+    cloudDeleteFailed: "تعذر حذف نسخة السحابة. تحقق من الاتصال ثم أعد المحاولة.",
+    cloudSkipped: "تُخُطّي بعض التعديلات غير المتصلة لأن كائناتها لم تعد موجودة.",
   },
   en: {
     bridgeTitle: "Connect AI",
-    bridgeDescription: "Connect an MCP client to the open editor; its local engine and renderer remain the source of truth.",
+    bridgeDescription: "Scene changes are saved to the cloud automatically; keep the editor open for tools that need rendering.",
     bridgeAction: "Connect AI",
     bridgeManage: "Manage AI connection",
     bridgeExpand: "Open connection controls",
@@ -122,6 +135,17 @@ const bridgeCopy = {
     bridgeOpenProject: "Open the design in this tab and connect AI.",
     bridgeHelp: "MCP connection guide",
     bridgeClientHint: "The MCP URL is the default. Bearer is optional and uses the same session.",
+    cloudUnlinked: "This project is stored on this device only.",
+    cloudSaved: "Saved to cloud",
+    cloudSaving: "Saving to cloud…",
+    cloudOffline: "Offline — edits are stored locally and waiting to sync.",
+    cloudFailed: "Cloud save failed; the edit is retained locally.",
+    cloudQueued: "Offline edits are waiting to sync.",
+    cloudDelete: "Delete cloud copy",
+    cloudDeleteConfirm: "This permanently deletes the cloud scene and revision history. The local project remains. Continue?",
+    cloudDeleted: "Cloud copy deleted; the local project remains.",
+    cloudDeleteFailed: "Could not delete the cloud copy. Check the connection and retry.",
+    cloudSkipped: "Some offline edits were skipped because their objects no longer exist.",
   },
 } as const;
 
@@ -867,7 +891,7 @@ function readAiBridgeSession(): BridgeSession | null {
 
 function persistAiBridgeSession(session: BridgeSession | null): boolean {
   try {
-    if (session) window.sessionStorage.setItem(aiBridgeSessionStorageKey, JSON.stringify(session));
+    if (session) window.sessionStorage.setItem(aiBridgeSessionStorageKey, JSON.stringify({ id: session.id, secret: session.secret, manageToken: session.manageToken, expiresAt: session.expiresAt, ttlHours: session.ttlHours }));
     else window.sessionStorage.removeItem(aiBridgeSessionStorageKey);
     return true;
   } catch {
@@ -922,7 +946,15 @@ function bridgeT(key: BridgeCopyKey): string {
 let activeTheme = readStoredValue<ThemeId>("nexora-theme", themeIds, "coral");
 let activeLocale = readStoredValue<Locale>("nexora-locale", ["ar", "en"], "ar");
 const aiBridgeClient = new AiBridgeClient();
+const cloudProjectClient = new CloudProjectClient();
 let aiBridgeSession = readAiBridgeSession();
+let activeCloudProject: StoredCloudProject | null = null;
+let cloudSyncState: "unlinked" | "saved" | "saving" | "offline" | "failed" = "unlinked";
+let cloudConnectionState: CloudConnectionState = "disconnected";
+let cloudRevision = 0;
+let cloudSavedAt = 0;
+let cloudQueueCount = 0;
+let cloudSkipNotice = false;
 let aiBridgeConnectionState: ConnectionState = "disconnected";
 let aiBridgeStatus: BridgeStatus = { browserConnected: false, aiActive: false, activity: [] };
 let aiBridgeConnectionSessionId: string | null = null;
@@ -1290,6 +1322,35 @@ function formatDate(dateValue: string): string {
   }).format(date);
 }
 
+function createProjectAccessToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function cloudStatusText(projectId: string | undefined): string {
+  if (!projectId || activeCloudProject?.projectId !== projectId) return bridgeT("cloudUnlinked");
+  if (cloudSyncState === "saving") return bridgeT("cloudSaving");
+  if (cloudSyncState === "offline") return bridgeT("cloudOffline");
+  if (cloudSyncState === "failed") return bridgeT("cloudFailed");
+  if (cloudSkipNotice) return bridgeT("cloudSkipped");
+  if (cloudQueueCount > 0) return bridgeT("cloudQueued");
+  const time = cloudSavedAt > 0 ? new Intl.DateTimeFormat(activeLocale === "ar" ? "ar-EG" : "en-US", { hour: "2-digit", minute: "2-digit", numberingSystem: "latn" }).format(new Date(cloudSavedAt)) : "—";
+  const revision = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(cloudRevision);
+  return `${bridgeT("cloudSaved")} · r${revision} · ${time}`;
+}
+
+function updateCloudStatusDom(): void {
+  const element = document.querySelector<HTMLElement>("[data-cloud-status]");
+  if (!element) return;
+  const route = getRoute();
+  element.textContent = cloudStatusText(route.kind === "design" ? route.id : undefined);
+  element.dataset.state = cloudSyncState;
+}
+
+function createCloudLink(projectId: string, accessToken: string, revision = 0, savedAt = Date.now()): StoredCloudProject {
+  return { projectId, accessToken, revision, savedAt, lastSyncedAt: Date.now() };
+}
+
 function getProject(id: string): Project | undefined {
   return projects.find((project) => project.id === id);
 }
@@ -1317,8 +1378,154 @@ function revokeReferenceObjectUrl(): void {
   referenceObjectUrl = null;
 }
 
+let cloudQueueDraining = false;
+
+function withGeneratedCommandIds(input: unknown, result: OperationResult): unknown {
+  if (!result.ok || !input || typeof input !== "object" || Array.isArray(input)) return input;
+  const record = input as Record<string, unknown>;
+  const commands = record.command === "batch" && Array.isArray(record.commands)
+    ? record.commands
+    : Array.isArray(record.commands) ? record.commands : [record];
+  const normalized = commands.map((raw, index) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+    const command = raw as Record<string, unknown>;
+    const generatedId = result.steps[index]?.objectId;
+    if (!generatedId) return command;
+    if (command.command === "add_primitive" && command.id === undefined) return { ...command, id: generatedId };
+    if (command.command === "duplicate" && command.new_id === undefined) return { ...command, new_id: generatedId };
+    return command;
+  });
+  if (record.command === "batch") return { ...record, commands: normalized };
+  if (Array.isArray(record.commands)) return { ...record, commands: normalized };
+  return normalized[0];
+}
+
+async function saveCloudLinkSnapshot(snapshot: CloudSnapshot): Promise<void> {
+  if (!activeCloudProject || activeCloudProject.projectId !== snapshot.projectId) return;
+  cloudRevision = snapshot.revision;
+  cloudSavedAt = snapshot.savedAt;
+  activeCloudProject = { ...activeCloudProject, revision: snapshot.revision, savedAt: snapshot.savedAt, lastSyncedAt: Date.now() };
+  await writeStoredCloudProject(activeCloudProject);
+}
+
+async function applyCloudSnapshot(snapshot: CloudSnapshot, projectId: string): Promise<void> {
+  if (activeDesignId !== projectId || !activeEngine || activeCloudProject?.projectId !== snapshot.projectId || designLoadInProgress === projectId) return;
+  const queued = await readOfflineCommands(projectId).catch(() => []);
+  cloudQueueCount = queued.length;
+  if (queued.length > 0) {
+    cloudSyncState = cloudConnectionState === "connected" ? "saving" : "offline";
+    updateCloudStatusDom();
+    return;
+  }
+  if (snapshot.revision < cloudRevision) return;
+  const currentHash = hashSceneState(activeEngine.getScene());
+  await saveCloudLinkSnapshot(snapshot);
+  if (currentHash !== snapshot.hash) {
+    activeEngine = CommandEngine.fromState(snapshot.scene);
+    const existing = new Set(snapshot.scene.objects.map((object) => object.id));
+    hiddenObjectIds = new Set([...hiddenObjectIds].filter((id) => existing.has(id)));
+    if (selectedObjectId && !existing.has(selectedObjectId)) selectedObjectId = null;
+    persistActiveDesign();
+    render();
+  }
+  cloudSyncState = "saved";
+  cloudSkipNotice = false;
+  updateCloudStatusDom();
+}
+
+async function flushCloudQueue(projectId: string): Promise<void> {
+  const link = activeCloudProject;
+  if (cloudQueueDraining || !link || link.projectId !== projectId || cloudConnectionState !== "connected" || !navigator.onLine) return;
+  cloudQueueDraining = true;
+  cloudSyncState = "saving";
+  updateCloudStatusDom();
+  try {
+    let queue = await readOfflineCommands(projectId);
+    cloudQueueCount = queue.length;
+    for (const command of queue) {
+      try {
+        const result = command.action === "execute"
+          ? await cloudProjectClient.execute(link, command.input, command.baseRevision, command.id)
+          : await cloudProjectClient.history(link, command.action, command.id);
+        if ((result as { skippedCommands?: unknown[] }).skippedCommands?.length) cloudSkipNotice = true;
+        await deleteOfflineCommand(command.id);
+        queue = queue.filter((item) => item.id !== command.id);
+        cloudQueueCount = queue.length;
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        const code = (error as { code?: string }).code;
+        if (status === 409 && code === "REBASE_SKIPPED") {
+          await deleteOfflineCommand(command.id);
+          queue = queue.filter((item) => item.id !== command.id);
+          cloudQueueCount = queue.length;
+          cloudSkipNotice = true;
+          continue;
+        }
+        if (status === 400 || status === 409 || status === 413) {
+          cloudSyncState = "failed";
+          return;
+        }
+        cloudSyncState = "offline";
+        return;
+      }
+    }
+    if (queue.length === 0) {
+      const snapshot = await cloudProjectClient.load(link);
+      await saveCloudLinkSnapshot(snapshot);
+      if (activeDesignId === projectId && designLoadInProgress !== projectId) {
+        activeEngine = CommandEngine.fromState(snapshot.scene);
+        const existing = new Set(snapshot.scene.objects.map((object) => object.id));
+        hiddenObjectIds = new Set([...hiddenObjectIds].filter((id) => existing.has(id)));
+        if (selectedObjectId && !existing.has(selectedObjectId)) selectedObjectId = null;
+        persistActiveDesign();
+      }
+      cloudSyncState = "saved";
+    } else cloudSyncState = "offline";
+  } catch {
+    cloudSyncState = "offline";
+  } finally {
+    cloudQueueDraining = false;
+    updateCloudStatusDom();
+    const route = getRoute();
+    if (route.kind === "design" && route.id === projectId) render();
+  }
+}
+
+async function syncCloudCommand(projectId: string, input: unknown, result: OperationResult, idempotencyKey?: string): Promise<void> {
+  const link = activeCloudProject;
+  if (!link || link.projectId !== projectId || !result.ok) return;
+  const commandId = idempotencyKey ?? crypto.randomUUID();
+  const queued = { id: commandId, projectId, baseRevision: cloudRevision, action: "execute" as const, input: withGeneratedCommandIds(input, result), createdAt: Date.now() };
+  try { await enqueueOfflineCommand(queued); }
+  catch { cloudSyncState = "failed"; updateCloudStatusDom(); return; }
+  cloudQueueCount += 1;
+  if (!navigator.onLine || cloudConnectionState !== "connected") {
+    cloudSyncState = "offline";
+    updateCloudStatusDom();
+    return;
+  }
+  await flushCloudQueue(projectId);
+}
+
+function connectCloudProject(link: StoredCloudProject, projectId: string): void {
+  cloudProjectClient.connect(link, (snapshot) => { void applyCloudSnapshot(snapshot, projectId); }, (state) => {
+    cloudConnectionState = state;
+    if (state === "connected") void flushCloudQueue(projectId);
+    else if (!navigator.onLine) cloudSyncState = "offline";
+    updateCloudStatusDom();
+  });
+}
+
 function ensureDesignSession(project: Project): void {
   if (activeDesignId === project.id && activeEngine) return;
+  cloudProjectClient.disconnect();
+  activeCloudProject = null;
+  cloudSyncState = "unlinked";
+  cloudConnectionState = "disconnected";
+  cloudRevision = 0;
+  cloudSavedAt = 0;
+  cloudQueueCount = 0;
+  cloudSkipNotice = false;
   revokeReferenceObjectUrl();
   referenceComparisonRequestId += 1;
   activeDesignId = project.id;
@@ -1348,7 +1555,7 @@ function ensureDesignSession(project: Project): void {
   persistenceWarning = false;
   designLoadInProgress = project.id;
 
-  void Promise.all([readStoredDesign(project.id), readStoredAssets(project.id), readStoredReference(project.id)]).then(([stored, assets, reference]) => {
+  void Promise.all([readStoredDesign(project.id), readStoredAssets(project.id), readStoredReference(project.id), readStoredCloudProject(project.id).catch(() => null)]).then(async ([stored, assets, reference, cloudLink]) => {
     const route = getRoute();
     if (activeDesignId !== project.id || route.kind !== "design" || route.id !== project.id) return;
     storedGlbAssets = assets;
@@ -1371,9 +1578,38 @@ function ensureDesignSession(project: Project): void {
         persistenceWarning = true;
       }
     }
+    let cloudLoaded = false;
+    if (cloudLink) {
+      activeCloudProject = cloudLink;
+      cloudRevision = cloudLink.revision;
+      cloudSavedAt = cloudLink.savedAt;
+      cloudSyncState = "saving";
+      try {
+        const snapshot = await cloudProjectClient.load(cloudLink);
+        const loadedRoute = getRoute();
+        if (activeDesignId !== project.id || loadedRoute.kind !== "design" || loadedRoute.id !== project.id) return;
+        activeEngine = CommandEngine.fromState(snapshot.scene);
+        await saveCloudLinkSnapshot(snapshot);
+        const offline = await readOfflineCommands(project.id);
+        cloudQueueCount = offline.length;
+        for (const queued of offline) {
+          const replay = queued.action === "execute"
+            ? activeEngine.execute(queued.input)
+            : queued.action === "undo" ? activeEngine.undo() : activeEngine.redo();
+          if (!replay.ok) cloudSkipNotice = true;
+        }
+        cloudSyncState = offline.length > 0 ? "offline" : "saved";
+        cloudLoaded = true;
+      } catch {
+        cloudSyncState = "offline";
+        cloudQueueCount = (await readOfflineCommands(project.id).catch(() => [])).length;
+      }
+    }
     designLoadInProgress = null;
-    if (!stored || persistenceWarning) persistActiveDesign();
+    if (!stored || persistenceWarning || cloudLoaded) persistActiveDesign();
     render();
+    updateCloudStatusDom();
+    if (cloudLink) connectCloudProject(activeCloudProject ?? cloudLink, project.id);
   }).catch(() => {
     const route = getRoute();
     if (activeDesignId !== project.id || route.kind !== "design" || route.id !== project.id) return;
@@ -1757,7 +1993,7 @@ async function performReferenceComparison(request: CompareToReferenceCommand, pr
   }
 }
 
-function runEditorCommand(input: unknown, actor: "user" | "console" | "ai", expectedProjectId = activeDesignId): Promise<OperationResult | null> {
+function runEditorCommand(input: unknown, actor: "user" | "console" | "ai", expectedProjectId = activeDesignId, idempotencyKey?: string): Promise<OperationResult | null> {
   return enqueueEditorCommand(async () => {
     if (!activeEngine || !activeDesignId || activeDesignId !== expectedProjectId) return null;
     if (designLoadInProgress === activeDesignId) {
@@ -1822,6 +2058,7 @@ function runEditorCommand(input: unknown, actor: "user" | "console" | "ai", expe
       }
       commandConsoleFeedback = actor === "console" ? t("commandSucceeded") : "";
       persistActiveDesign();
+      await syncCloudCommand(projectId, input, result, idempotencyKey);
     } else {
       commandConsoleFeedback = result.error.message;
     }
@@ -1830,10 +2067,37 @@ function runEditorCommand(input: unknown, actor: "user" | "console" | "ai", expe
   });
 }
 
-function runHistoryAction(direction: "undo" | "redo", actor: "user" | "ai" = "user", expectedProjectId = activeDesignId): Promise<OperationResult | null> {
-  return enqueueEditorCommand(() => {
+function runHistoryAction(direction: "undo" | "redo", actor: "user" | "ai" = "user", expectedProjectId = activeDesignId, idempotencyKey?: string): Promise<OperationResult | null> {
+  return enqueueEditorCommand(async () => {
     if (!activeEngine || !activeDesignId || activeDesignId !== expectedProjectId) return null;
-    const result = direction === "undo" ? activeEngine.undo() : activeEngine.redo();
+    const projectId = activeDesignId;
+    const link = activeCloudProject?.projectId === projectId ? activeCloudProject : null;
+    const commandId = idempotencyKey ?? crypto.randomUUID();
+    const queuedBefore = link ? await readOfflineCommands(projectId).catch(() => []) : [];
+    let result: OperationResult;
+    let serverHandled = false;
+    if (link && cloudConnectionState === "connected" && navigator.onLine && queuedBefore.length === 0) {
+      try {
+        const response = await cloudProjectClient.history(link, direction, commandId);
+        result = response.result as OperationResult;
+        activeEngine = CommandEngine.fromState(response.result.scene);
+        await saveCloudLinkSnapshot({ projectId, revision: response.revision, scene: response.result.scene, hash: response.hash, savedAt: response.savedAt });
+        cloudSyncState = "saved";
+        serverHandled = true;
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        if (status === 400 || status === 401 || status === 409 || status === 413) {
+          addActivity(direction, actor, false);
+          commandConsoleFeedback = t("undoUnavailable");
+          cloudSyncState = status === 401 ? "failed" : "saved";
+          render();
+          return null;
+        }
+        result = direction === "undo" ? activeEngine.undo() : activeEngine.redo();
+      }
+    } else {
+      result = direction === "undo" ? activeEngine.undo() : activeEngine.redo();
+    }
     addActivity(direction, actor, result.ok);
     if (!result.ok) {
       commandConsoleFeedback = t("undoUnavailable");
@@ -1847,6 +2111,16 @@ function runHistoryAction(direction: "undo" | "redo", actor: "user" | "ai" = "us
       if (selectedObjectId && !existing.has(selectedObjectId)) selectedObjectId = null;
       persistActiveDesign();
       commandConsoleFeedback = actor === "ai" ? "" : direction === "undo" ? t("undo") : t("redo");
+      if (link && !serverHandled) {
+        try {
+          await enqueueOfflineCommand({ id: commandId, projectId, baseRevision: cloudRevision, action: direction, createdAt: Date.now() });
+          cloudQueueCount += 1;
+          cloudSyncState = "offline";
+          if (cloudConnectionState === "connected" && navigator.onLine) await flushCloudQueue(projectId);
+        } catch {
+          cloudSyncState = "failed";
+        }
+      }
     }
     render();
     return result;
@@ -2435,6 +2709,7 @@ function renderDesignScreen(project: Project): string {
     <main class="screen screen-design">
       <section class="design-heading" aria-label="${t("design")}">
         <div class="design-title-row">${levelBadge(project.level)}<span class="triangle-counter" data-triangle-limit="${limits.sceneTriangles}" data-usage-state="${triangleUsageState}" aria-label="${t("triangleCounter")}"><strong data-render-stat="triangles">${numberFormat(viewportMetrics.triangles)}</strong><span>/ ${numberFormat(limits.sceneTriangles)}</span></span></div>
+        <div class="cloud-sync-bar"><span data-cloud-status data-state="${cloudSyncState}">${escapeHtml(cloudStatusText(project.id))}</span>${activeCloudProject?.projectId === project.id ? `<button class="button-quiet cloud-delete-button" type="button" data-action="delete-cloud-copy">${bridgeT("cloudDelete")}</button>` : ""}</div>
       </section>
       <div class="design-workspace" data-inspector-state="${inspectorDrawerState}">
         <section class="design-viewport" aria-label="${t("viewportLabel")}">
@@ -2754,6 +3029,8 @@ app.addEventListener("click", (event: MouseEvent) => {
     setSettingsOpen(true);
     render();
     focusAfterRender('[data-action="close-settings"]');
+  } else if (action === "delete-cloud-copy") {
+    void deleteCloudCopy();
   } else if (action === "open-ai-bridge-settings") {
     moreToolsOpen = false;
     aiBridgeExpanded = true;
@@ -3491,10 +3768,25 @@ async function createAiBridgeSession(): Promise<void> {
   aiBridgeNotice = null;
   render();
   try {
-    const session = await aiBridgeClient.createSession();
-    aiBridgeSession = session;
+    const projectId = activeDesignId;
+    const project = projectId ? getProject(projectId) : undefined;
+    if (!projectId || !project || !activeEngine) throw new Error("Design is not ready.");
+    const storedLink = await readStoredCloudProject(projectId).catch(() => null);
+    const cloudLink = storedLink ?? createCloudLink(projectId, createProjectAccessToken());
+    await writeStoredCloudProject(cloudLink);
+    const session = await aiBridgeClient.createSession(undefined, { projectId, projectToken: cloudLink.accessToken, scene: activeEngine.getScene() });
+    if (session.projectId !== projectId) throw new Error("Cloud project identity did not match the design.");
+    const { projectToken: _projectToken, ...safeSession } = session;
+    activeCloudProject = cloudLink;
+    cloudSyncState = "saving";
+    const snapshot = await cloudProjectClient.load(cloudLink);
+    activeEngine = CommandEngine.fromState(snapshot.scene);
+    await saveCloudLinkSnapshot(snapshot);
+    persistActiveDesign();
+    connectCloudProject(activeCloudProject, projectId);
+    aiBridgeSession = safeSession;
     aiBridgeStatus = { browserConnected: false, aiActive: false, activity: [] };
-    if (!persistAiBridgeSession(session)) aiBridgeNotice = "bridgeStorageWarning";
+    if (!persistAiBridgeSession(safeSession)) aiBridgeNotice = "bridgeStorageWarning";
     scheduleAiBridgeAutoRenew();
     aiBridgeExpanded = true;
   } catch {
@@ -3504,6 +3796,31 @@ async function createAiBridgeSession(): Promise<void> {
     render();
     void refreshAiBridgeStatus();
   }
+}
+
+async function deleteCloudCopy(): Promise<void> {
+  const link = activeCloudProject;
+  const projectId = activeDesignId;
+  if (!link || !projectId || link.projectId !== projectId || !window.confirm(bridgeT("cloudDeleteConfirm"))) return;
+  try {
+    await cloudProjectClient.delete(link);
+    cloudProjectClient.disconnect();
+    await deleteStoredCloudProject(projectId);
+    await deleteOfflineCommands(projectId);
+    activeCloudProject = null;
+    cloudConnectionState = "disconnected";
+    cloudSyncState = "unlinked";
+    cloudRevision = 0;
+    cloudSavedAt = 0;
+    cloudQueueCount = 0;
+    cloudSkipNotice = false;
+    referenceStatus = bridgeT("cloudDeleted");
+  } catch {
+    cloudSyncState = "failed";
+    referenceStatus = bridgeT("cloudDeleteFailed");
+  }
+  render();
+  updateCloudStatusDom();
 }
 
 async function renewAiBridgeSession(automatic = false): Promise<void> {
@@ -3601,11 +3918,14 @@ function isPrivateOrLocalHost(hostname: string): boolean {
     || first === 100 && second >= 64 && second <= 127;
 }
 
-async function importGlbForAi(input: unknown, projectId: string): Promise<unknown> {
+async function importGlbForAi(input: unknown, projectId: string, requestId?: string): Promise<unknown> {
   const parsed = mcpImportGlbSchema.safeParse(input);
   if (!parsed.success) throw new Error("Invalid GLB request.");
   const project = getProject(projectId);
   if (!project || !activeEngine || activeDesignId !== projectId || designLoadInProgress === projectId) throw new Error("Active design is unavailable.");
+  const deterministicObjectId = requestId ? `mcp-${requestId}` : undefined;
+  const existing = deterministicObjectId ? activeEngine.getScene().objects.find((object) => object.id === deterministicObjectId) : undefined;
+  if (existing?.primitive === "imported") return { imported: true, objectId: existing.id, name: existing.name, triangles: existing.triangles, meshes: existing.meshCount, optimizedBytes: existing.optimizedFileSizeBytes, summary: activeEngine.getSummary(), duplicate: true };
   const requestedUrl = new URL(parsed.data.url);
   if (requestedUrl.protocol !== "https:" || requestedUrl.username || requestedUrl.password || isPrivateOrLocalHost(requestedUrl.hostname)) throw new Error("GLB source is not allowed.");
   const response = await fetch(requestedUrl.href, { mode: "cors", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" });
@@ -3629,7 +3949,7 @@ async function importGlbForAi(input: unknown, projectId: string): Promise<unknow
       resourceBaseUrl: new URL(".", requestedUrl.href).href,
     });
     if (!prepared.accepted || activeDesignId !== projectId) throw new Error("GLB failed the active design limits.");
-    assetId = typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `asset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    assetId = requestId ? `asset-${requestId}` : typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `asset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const safeSourceUrl = `${requestedUrl.origin}${requestedUrl.pathname}`;
     const source: ImportSource = { kind: "url", url: safeSourceUrl };
     const pathPart = requestedUrl.pathname.split("/").filter(Boolean).at(-1) ?? "Imported model";
@@ -3651,6 +3971,7 @@ async function importGlbForAi(input: unknown, projectId: string): Promise<unknow
     await writeStoredAsset(asset);
     const result = await runEditorCommand({
       command: "import_glb",
+      ...(deterministicObjectId ? { id: deterministicObjectId } : {}),
       assetId,
       name: displayName,
       source,
@@ -3662,7 +3983,7 @@ async function importGlbForAi(input: unknown, projectId: string): Promise<unknow
       missingMaterialCount: prepared.analysis.missingMaterialCount,
       optimize: parsed.data.optimize,
       maxDimensionMeters: parsed.data.maxDimensionMeters,
-    }, "ai", projectId);
+    }, "ai", projectId, requestId ? `mcp-${requestId}` : undefined);
     if (!result?.ok) throw new Error("The engine rejected the GLB import.");
     committed = true;
     if (activeDesignId === projectId) {
@@ -3684,7 +4005,34 @@ async function importGlbForAi(input: unknown, projectId: string): Promise<unknow
   }
 }
 
+const AI_JOB_CACHE_MS = 7 * 24 * 60 * 60_000;
+const AI_JOB_CACHE_LIMIT = 2;
+const aiJobResults = new Map<string, { result: unknown; expiresAt: number }>();
+const aiJobsInFlight = new Map<string, Promise<unknown>>();
+
 async function handleAiBridgeRequest(request: BrowserRequest): Promise<unknown> {
+  const cached = aiJobResults.get(request.requestId);
+  if (cached && cached.expiresAt > Date.now()) return cached.result;
+  if (cached) aiJobResults.delete(request.requestId);
+  const inFlight = aiJobsInFlight.get(request.requestId);
+  if (inFlight) return inFlight;
+  const work = performAiBridgeRequest(request);
+  aiJobsInFlight.set(request.requestId, work);
+  try {
+    const result = await work;
+    aiJobResults.set(request.requestId, { result, expiresAt: Date.now() + AI_JOB_CACHE_MS });
+    while (aiJobResults.size > AI_JOB_CACHE_LIMIT) {
+      const oldest = aiJobResults.keys().next().value;
+      if (oldest === undefined) break;
+      aiJobResults.delete(oldest);
+    }
+    return result;
+  } finally {
+    if (aiJobsInFlight.get(request.requestId) === work) aiJobsInFlight.delete(request.requestId);
+  }
+}
+
+async function performAiBridgeRequest(request: BrowserRequest): Promise<unknown> {
   const route = getRoute();
   if (route.kind !== "design" || route.id !== activeDesignId || !activeEngine || !aiBridgeViewportReady || designLoadInProgress === activeDesignId || !activeDesignId) throw new Error("Open a fully loaded design first.");
   const projectId = activeDesignId;
@@ -3706,12 +4054,12 @@ async function handleAiBridgeRequest(request: BrowserRequest): Promise<unknown> 
     if (request.operation === "execute_commands") {
       const input = executeCommandsInputSchema.safeParse(request.input ?? {});
       if (!input.success) throw new Error("Invalid command batch.");
-      const result = await runEditorCommand({ command: "batch", commands: input.data.commands }, "ai", projectId);
+      const result = await runEditorCommand({ command: "batch", commands: input.data.commands }, "ai", projectId, request.requestId);
       if (!result?.ok) throw new Error("The engine rejected the command batch.");
       return result;
     }
     if (request.operation === "undo" || request.operation === "redo") {
-      const result = await runHistoryAction(request.operation, "ai", projectId);
+      const result = await runHistoryAction(request.operation, "ai", projectId, request.requestId);
       if (!result?.ok) throw new Error("No history action is available.");
       return result;
     }
@@ -3729,7 +4077,7 @@ async function handleAiBridgeRequest(request: BrowserRequest): Promise<unknown> 
       if (!result?.ok || !referenceComparisonResult) throw new Error("Comparison failed.");
       return referenceComparisonResult;
     }
-    if (request.operation === "import_glb") return await importGlbForAi(request.input, projectId);
+    if (request.operation === "import_glb") return await importGlbForAi(request.input, projectId, request.requestId);
     throw new Error("Unsupported bridge operation.");
   } finally {
     aiBridgeRequestCount = Math.max(0, aiBridgeRequestCount - 1);

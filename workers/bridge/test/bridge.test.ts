@@ -38,6 +38,17 @@ class MemoryState {
   getWebSockets(): Array<FakeSocket & WebSocket> { return this.sockets as Array<FakeSocket & WebSocket>; }
 }
 
+class FakeProjectNamespace {
+  idFromName(name: string): string { return name; }
+  get(_id: unknown) {
+    return { fetch: async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/internal/read") return new Response(JSON.stringify({ projectId: "project-test", scene: { level: "weak", objects: [] }, revision: 7, hash: "scene-hash", savedAt: 123 }), { headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ ok: true, revision: 8, hash: "next-hash", savedAt: 124 }), { headers: { "content-type": "application/json" } });
+    } };
+  }
+}
+
 const secrets = { mcp: "ABCDEFGHIJKLMNOPQRSTUV", manage: "zyxwvutsrqponmlkjihgfe" };
 const sessionId = "123e4567-e89b-42d3-a456-426614174000";
 
@@ -47,8 +58,8 @@ async function call(session: Session, path: string, body: unknown): Promise<Resp
 
 async function setup(): Promise<{ session: Session; state: MemoryState; socket: FakeSocket }> {
   const state = new MemoryState();
-  const session = new Session(state as never, { ALLOWED_ORIGINS: "https://mcp-nexora-ai-model3d.pages.dev" });
-  await call(session, "/internal/provision", { id: sessionId, secretHash: await sha256Hex(secrets.mcp), manageHash: await sha256Hex(secrets.manage), expiresAt: Date.now() + 86_400_000, ttlHours: 24 });
+  const session = new Session(state as never, { ALLOWED_ORIGINS: "https://mcp-nexora-ai-model3d.pages.dev", PROJECTS: new FakeProjectNamespace() as never });
+  await call(session, "/internal/provision", { id: sessionId, projectId: "project-test", secretHash: await sha256Hex(secrets.mcp), manageHash: await sha256Hex(secrets.manage), expiresAt: Date.now() + 86_400_000, ttlHours: 24 });
   const socket = new FakeSocket(session);
   state.sockets.push(socket);
   return { session, state, socket };
@@ -57,27 +68,60 @@ async function setup(): Promise<{ session: Session; state: MemoryState; socket: 
 describe("Session Durable Object bridge contract", () => {
   beforeEach(() => vi.useRealTimers());
 
-  it("stores only hashes, requires browser pairing, and returns the bilingual offline message", async () => {
+  it("stores only hashes, serves scene reads without a browser, and returns the bilingual offline message for rendering", async () => {
     const { session, state, socket } = await setup();
     const stored = JSON.stringify([...state.storage.values.values()]);
     expect(stored).not.toContain(secrets.mcp);
     expect(stored).not.toContain(secrets.manage);
-    const denied = await call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "get_scene" });
-    const payload = await denied.json() as { message: string };
-    expect(denied.status).toBe(400);
-    expect(payload.message).toBe(NO_BROWSER_MESSAGE);
+    const read = await call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "get_scene" });
+    expect(read.status).toBe(200);
+    expect((await read.json() as { result: { revision: number } }).result.revision).toBe(7);
+    const queued = await call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "capture_views" });
+    const queuedPayload = await queued.json() as { result: { job_id: string; status: string; message: string } };
+    expect(queued.status).toBe(200);
+    expect(queuedPayload.result.status).toBe("queued");
+    expect(queuedPayload.result.message).toBe(NO_BROWSER_MESSAGE);
+    const job = await call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "get_job", input: { job_id: queuedPayload.result.job_id } });
+    expect((await job.json() as { result: { status: string } }).result.status).toBe("queued");
     await session.webSocketMessage(socket as never, JSON.stringify({ type: "auth", manageToken: secrets.manage }));
-    const accepted = await call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "get_scene" });
+    const accepted = await call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "capture_views" });
     expect(accepted.status).toBe(200);
-    expect((await accepted.json() as { result: unknown }).result).toEqual({ ok: true, value: "fake" });
+      expect((await accepted.json() as { result: unknown }).result).toEqual({ ok: true, value: "fake" });
+  });
+
+  it("returns and re-sends the same queued job after a renderer disconnect", async () => {
+    const { session, state, socket } = await setup();
+    await session.webSocketMessage(socket as never, JSON.stringify({ type: "auth", manageToken: secrets.manage }));
+    socket.respond = false;
+    const pending = call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "capture_views" });
+    let request: { type?: string; requestId?: string } | undefined;
+    await vi.waitFor(() => {
+      request = socket.sent.map((text) => JSON.parse(text) as { type?: string; requestId?: string }).find((item) => item.type === "request");
+      expect(request?.requestId).toBeTruthy();
+    });
+
+    await session.webSocketClose(socket as never);
+    const disconnected = await pending;
+    const queued = (await disconnected.json() as { result: { job_id: string; status: string } }).result;
+    expect(queued.job_id).toBe(request!.requestId);
+    expect(queued.status).toBe("queued");
+    expect((await state.storage.get<{ status: string }>(`job:${queued.job_id}`))?.status).toBe("queued");
+
+    const replacement = new FakeSocket(session);
+    state.sockets.push(replacement);
+    await session.webSocketMessage(replacement as never, JSON.stringify({ type: "auth", manageToken: secrets.manage }));
+    const replayed = replacement.sent.map((text) => JSON.parse(text) as { type?: string; requestId?: string }).find((item) => item.type === "request");
+    expect(replayed?.requestId).toBe(queued.job_id);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((await state.storage.get<{ status: string }>(`job:${queued.job_id}`))?.status).toBe("completed");
   });
 
   it("rejects more than two pending browser calls and times out after 25 seconds", async () => {
     vi.useFakeTimers();
-    const { session, socket } = await setup();
+    const { session, state, socket } = await setup();
     await session.webSocketMessage(socket as never, JSON.stringify({ type: "auth", manageToken: secrets.manage }));
     socket.respond = false;
-    const invoke = () => call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "get_scene" });
+    const invoke = () => call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "capture_views" });
     const first = invoke();
     const second = invoke();
     await Promise.resolve();
@@ -85,8 +129,23 @@ describe("Session Durable Object bridge contract", () => {
     expect(third.status).toBe(429);
     const pending = Promise.all([first, second]);
     await vi.advanceTimersByTimeAsync(BRIDGE_LIMITS.timeoutMs);
-    expect((await pending).every((response) => response.status === 504)).toBe(true);
-  });
+    const timedOut = await pending;
+    expect(timedOut.every((response) => response.status === 200)).toBe(true);
+    const firstResult = (await timedOut[0]!.json() as { result: { job_id?: string } }).result;
+    expect(firstResult.job_id).toBeTruthy();
+    const jobBeforeReconnect = await call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "get_job", input: { job_id: firstResult.job_id } });
+    expect((await jobBeforeReconnect.json() as { result: { status: string } }).result.status).toBe("running");
+    await session.webSocketClose(socket as never);
+    expect((await state.storage.get<{ status: string }>(`job:${firstResult.job_id}`))?.status).toBe("queued");
+    const replacement = new FakeSocket(session);
+    state.sockets.push(replacement);
+    await session.webSocketMessage(replacement as never, JSON.stringify({ type: "auth", manageToken: secrets.manage }));
+    const replayed = replacement.sent.map((text) => JSON.parse(text) as { type?: string; requestId?: string }).find((item) => item.type === "request");
+    expect(replayed?.requestId).toBe(firstResult.job_id);
+    await vi.advanceTimersByTimeAsync(0);
+    const jobAfterReconnect = await call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "get_job", input: { job_id: firstResult.job_id } });
+    expect((await jobAfterReconnect.json() as { result: { status: string } }).result.status).toBe("completed");
+  }, 15_000);
 
   it("enforces per-secret rate, 1 MB results, expiry, rotation, and immediate revoke", async () => {
     const { session, state, socket } = await setup();
@@ -106,7 +165,7 @@ describe("Session Durable Object bridge contract", () => {
     await call(session, "/internal/renew", { manageToken: secrets.manage, secretHash: await sha256Hex(afterExpiry), ttlHours: 24 });
     await session.webSocketMessage(socket as never, JSON.stringify({ type: "auth", manageToken: secrets.manage }));
     socket.result = { payload: "x".repeat(1_000_001) };
-    const oversized = await call(session, "/internal/dispatch", { secret: afterExpiry, operation: "get_scene" });
+    const oversized = await call(session, "/internal/dispatch", { secret: afterExpiry, operation: "capture_views" });
     expect(oversized.status).toBe(413);
     const revoked = await call(session, "/internal/revoke", { manageToken: secrets.manage });
     expect(revoked.status).toBe(200);

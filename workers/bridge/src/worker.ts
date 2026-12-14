@@ -8,15 +8,18 @@ import { sha256Hex, type BridgeError } from "./session";
 
 interface DurableStub { fetch(request: Request): Promise<Response> }
 interface NamespaceLike { idFromName(name: string): unknown; get(id: unknown): DurableStub }
-interface Env { SESSIONS: NamespaceLike; ALLOWED_ORIGINS?: string }
+interface Env { SESSIONS: NamespaceLike; PROJECTS?: NamespaceLike; ALLOWED_ORIGINS?: string }
 interface ToolMessage { [key: string]: unknown; content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }>; isError?: boolean }
 
 const encoder = new TextEncoder();
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SECRET_RE = /^[A-Za-z0-9_-]{22}$/;
+const PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const SESSION_PATH_RE = /^\/api\/sessions\/([0-9a-f-]{36})(?:\/(renew))?$/i;
+const PROJECT_PATH_RE = /^\/api\/projects\/([A-Za-z0-9_-]{1,80})(?:\/(commands|undo|redo))?$/;
 const MCP_PATH_RE = /^\/mcp\/([^/]+)$/;
 const WS_PATH_RE = /^\/ws\/([0-9a-f-]{36})$/i;
+const PROJECT_WS_PATH_RE = /^\/ws\/projects\/([A-Za-z0-9_-]{1,80})$/;
 const ROUTER_NAME = "session-secret-router";
 
 function json(data: unknown, status = 200, origin: string | null = null, allowAnyOrigin = false): Response {
@@ -62,6 +65,12 @@ function sessionCors(response: Response, origin: string | null, env: Env): Respo
 function sessionStub(env: Env, id: string): DurableStub {
   if (!ID_RE.test(id)) throw new Error("invalid session id");
   return env.SESSIONS.get(env.SESSIONS.idFromName(id));
+}
+
+function projectStub(env: Env, id: string): DurableStub {
+  if (!PROJECT_ID_RE.test(id)) throw new Error("invalid project id");
+  if (!env.PROJECTS) throw new Error("project storage is unavailable");
+  return env.PROJECTS.get(env.PROJECTS.idFromName(id));
 }
 
 function routerStub(env: Env): DurableStub { return env.SESSIONS.get(env.SESSIONS.idFromName(ROUTER_NAME)); }
@@ -123,6 +132,7 @@ function registerMcpTools(server: McpServer, stub: DurableStub, secret: string):
   register("get_scene", z.strictObject({}), "get_scene");
   register("undo", z.strictObject({}), "undo");
   register("redo", z.strictObject({}), "redo");
+  register("get_job", z.strictObject({ job_id: z.string().uuid() }), "get_job");
   register("capture_views", mcpCaptureViewsSchema, "capture_views", (result) => {
     const data = result && typeof result === "object" ? result as { views?: unknown[]; contactSheet?: unknown } : {};
     const content: ToolMessage["content"] = [{ type: "text", text: JSON.stringify({ format: "jpeg", views: (data.views ?? []).map((view) => {
@@ -157,7 +167,10 @@ async function mcpResponse(request: Request, env: Env, id: string, pathSecret?: 
   if (!token || !SECRET_RE.test(token)) return json({ error: "UNAUTHORIZED", message: "Provide the session secret in the MCP URL or Authorization: Bearer header." }, 401, request.headers.get("Origin"), true);
   const stub = sessionStub(env, id);
   const auth = await stub.fetch(internalRequest("/internal/authorize", { secret: token }));
-  if (!auth.ok) return await readLimited(auth);
+  if (!auth.ok) {
+    if (auth.status === 410) await routerStub(env).fetch(internalRequest("/internal/remove-secret", { secretHash: await sha256Hex(token) }));
+    return await readLimited(auth);
+  }
   const server = new McpServer({ name: "Nexora AI Bridge", version: "0.1.0" });
   registerMcpTools(server, stub, token);
   const schemas = {
@@ -180,6 +193,23 @@ function randomSecret(): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
+async function projectApiRequest(request: Request, env: Env, id: string, action: string | undefined): Promise<Response> {
+  const accessToken = parseBearer(request);
+  if (!accessToken || !SECRET_RE.test(accessToken)) return json({ error: "UNAUTHORIZED", message: "Project access token is required." }, 401);
+  const stub = projectStub(env, id);
+  if (!action && request.method === "GET") return await readLimited(await stub.fetch(internalRequest("/internal/read", { accessToken })));
+  if (!action && request.method === "DELETE") return await readLimited(await stub.fetch(internalRequest("/internal/delete", { accessToken })));
+  if ((action === "commands" || action === "undo" || action === "redo") && request.method === "POST") {
+    const text = await request.text();
+    if (encoder.encode(text).byteLength > BRIDGE_LIMITS.maxBodyBytes) return json({ error: "BODY_TOO_LARGE" }, 413);
+    const payload = text ? JSON.parse(text) as Record<string, unknown> : {};
+    const path = action === "commands" ? "/internal/execute" : `/internal/${action}`;
+    const response = await stub.fetch(internalRequest(path, { ...payload, accessToken }));
+    return await readLimited(response);
+  }
+  return json({ error: "METHOD_NOT_ALLOWED" }, 405);
+}
+
 async function apiRequest(request: Request, env: Env, origin: string | null): Promise<Response> {
   const url = new URL(request.url);
   if (request.method === "POST" && url.pathname === "/api/sessions") {
@@ -196,14 +226,19 @@ async function apiRequest(request: Request, env: Env, origin: string | null): Pr
     const id = crypto.randomUUID();
     const secret = randomSecret();
     const manageToken = randomSecret();
+    const projectId = typeof input.projectId === "string" && PROJECT_ID_RE.test(input.projectId) ? input.projectId : crypto.randomUUID();
+    const projectToken = typeof input.projectToken === "string" && SECRET_RE.test(input.projectToken) ? input.projectToken : randomSecret();
+    const scene = input.scene && typeof input.scene === "object" && !Array.isArray(input.scene) ? input.scene : { level: "weak", objects: [] };
+    const projectProvision = await projectStub(env, projectId).fetch(internalRequest("/internal/init", { projectId, accessHash: await sha256Hex(projectToken), scene }));
+    if (!projectProvision.ok) return await readLimited(projectProvision);
     const expiresAt = Date.now() + ttlHours * 3_600_000;
     const stub = sessionStub(env, id);
     const secretHash = await sha256Hex(secret);
-    const provision = await stub.fetch(internalRequest("/internal/provision", { id, secretHash, manageHash: await sha256Hex(manageToken), expiresAt, ttlHours }));
+    const provision = await stub.fetch(internalRequest("/internal/provision", { id, secretHash, manageHash: await sha256Hex(manageToken), expiresAt, ttlHours, projectId }));
     if (!provision.ok) return json({ error: "SESSION_CREATE_FAILED" }, 500, origin);
     const registered = await routerStub(env).fetch(internalRequest("/internal/register-secret", { secretHash, id }));
     if (!registered.ok) return json({ error: "SESSION_CREATE_FAILED" }, 500, origin);
-    return json({ id, secret, manageToken, expiresAt, ttlHours, mcpUrl: `${url.origin}/mcp/${secret}`, bearerEndpoint: `${url.origin}/mcp/${id}`, warning: "عامله زي كلمة مرور، متشاركوش، ألغِه بعد الاستخدام" }, 201, origin);
+    return json({ id, secret, manageToken, projectId, projectToken, expiresAt, ttlHours, mcpUrl: `${url.origin}/mcp/${secret}`, bearerEndpoint: `${url.origin}/mcp/${id}`, warning: "عامله زي كلمة مرور، متشاركوش، ألغِه بعد الاستخدام" }, 201, origin);
   }
   const match = url.pathname.match(SESSION_PATH_RE);
   if (!match || !ID_RE.test(match[1]!)) return json({ error: "NOT_FOUND" }, 404, origin);
@@ -239,15 +274,22 @@ async function fetchHandler(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const origin = request.headers.get("Origin");
   const isSessionApi = url.pathname === "/api/sessions" || url.pathname.startsWith("/api/sessions/");
+  const projectRoute = url.pathname.match(PROJECT_PATH_RE);
+  const isProjectApi = projectRoute !== null;
   const isMcp = url.pathname.startsWith("/mcp/");
-  if (isSessionApi && !allowedAppOrigin(origin, env)) return sessionCors(json({ error: "ORIGIN_REJECTED" }, 403), origin, env);
+  if ((isSessionApi || isProjectApi) && !allowedAppOrigin(origin, env)) return sessionCors(json({ error: "ORIGIN_REJECTED" }, 403), origin, env);
   if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
     const response = json({ error: "HTTPS_REQUIRED" }, 426, origin, isMcp);
-    return isSessionApi ? sessionCors(response, origin, env) : response;
+    return isSessionApi || isProjectApi ? sessionCors(response, origin, env) : response;
   }
   if (request.method === "OPTIONS") {
     const response = corsPreflight(origin, env, isMcp);
-    return isSessionApi ? sessionCors(response, origin, env) : response;
+    return isSessionApi || isProjectApi ? sessionCors(response, origin, env) : response;
+  }
+  const projectWs = url.pathname.match(PROJECT_WS_PATH_RE);
+  if (projectWs) {
+    if (!allowedAppOrigin(origin, env)) return json({ error: "ORIGIN_REJECTED" }, 403);
+    return await projectStub(env, projectWs[1]!).fetch(internalRequest("/internal/socket", undefined, request.headers));
   }
   const ws = url.pathname.match(WS_PATH_RE);
   if (ws) {
@@ -261,6 +303,13 @@ async function fetchHandler(request: Request, env: Env): Promise<Response> {
       const response = error instanceof SyntaxError
         ? json({ error: "INVALID_REQUEST" }, 400)
         : json({ error: "INTERNAL_ERROR" }, 500);
+      return sessionCors(response, origin, env);
+    }
+  }
+  if (projectRoute) {
+    try { return sessionCors(await projectApiRequest(request, env, projectRoute[1]!, projectRoute[2]), origin, env); }
+    catch (error) {
+      const response = error instanceof SyntaxError ? json({ error: "INVALID_REQUEST" }, 400) : json({ error: "INTERNAL_ERROR" }, 500);
       return sessionCors(response, origin, env);
     }
   }
@@ -281,3 +330,4 @@ async function fetchHandler(request: Request, env: Env): Promise<Response> {
 export { fetchHandler as fetch };
 export default { fetch: fetchHandler };
 export { Session } from "./session";
+export { ProjectState } from "./project";

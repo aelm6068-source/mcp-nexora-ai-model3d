@@ -17,6 +17,7 @@
     "worker:deploy": "wrangler deploy --config workers/bridge/wrangler.toml",
     "test:converter": "node --test services/converter/test/converter.test.mjs",
     "test:e2e": "playwright test",
+    "test:cloud-e2e": "playwright test --config=playwright.cloud.config.ts",
     "test:pwa": "npm run build && playwright test --config=playwright.pwa.config.ts",
     "preview": "vite preview",
     "pages:deploy": "wrangler pages deploy dist --project-name mcp-nexora-ai-model3d"

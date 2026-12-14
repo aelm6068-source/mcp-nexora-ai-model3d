@@ -130,3 +130,9 @@
 2026-12-13 | stage-8c live T attempt | تعذر Chromium على Pages الإنتاجية؛ ظهر تطبيق preview، ثم انتهى سيناريو T برسالة عامة عند مرحلة التصميم/الجلسة. لم تسجل المحاولة بيانات جلسة أو نتيجة إلغاء؛ لا يمكن تأكيد إن كان POST قد أنشأ جلسة أو إن كانت قد أُلغيت. لم تُرسل محاولة إنشاء أخرى.
 2026-12-13 | stage-8c temporary cleanup | حذفت scripts/.stage8c-live.mjs بعد المحاولة. لم يتغير كود Pages، لذلك لم يُنشر Pages.
 2026-12-13 | stage-8c documentation | حدّثت docs/PROGRESS.md وdocs/WORK_LOG.txt وdocs/DECISIONS.md وdocs/SECURITY_NOTES.md لتفصل نجاح إصلاح CORS والاختبارات والنشر عن عدم اكتمال T الحية.
+
+2026-12-15 | stage-9a U implementation | أضفت Durable Object للمشروع وSQLite snapshots/revisions وإعادة replay/hash وlimits، مزامنة WebSocket وIndexedDB offline queue مع rebase/idempotency وحذف المشروع، وحالة حفظ الوقت والrevision.
+2026-12-15 | stage-9a U jobs | أضفت طابور وظائف MCP الثقيلة وget_job والمهلة وإعادة إرسال نفس المعرف بعد انقطاع العارض وانتهاء الوظائف بعد 7 أيام ورسالة ثنائية اللغة عند غياب العارض.
+2026-12-15 | stage-9a U local acceptance | نجح typecheck؛ Vitest 47/47؛ Worker 18/18؛ typecheck:worker؛ converter 5/5؛ MCP SDK smoke المحلي 9 أدوات؛ worker dry-run 972.93 KiB/186.68 KiB gzip؛ Playwright 75/75؛ PWA 5/5؛ Cloud E2E المحلي 1/1 بعد إغلاق الصفحة وتنفيذ MCP ثم إعادة فتح المشروع. أُصلح انتظار اختباري غير حتمي وأعيدت المجموعة بنجاح.
+2026-12-15 | stage-9a U measurements | وثقت قياسات Workerd المحلية لمشهد 50 كرة و48,000 مثلث، 30 تشغيلًا لكل دفعة: p95/max بالمللي ثانية 1:2/4، 10:1/2، 25:2/2، 50:1/1، 100:2/2؛ لا تمثل القياسات عداد CPU سحابيًا.
+2026-12-15 | stage-9a U records | حُدّثت PROGRESS.md وWORK_LOG.txt وDECISIONS.md وSECURITY_NOTES.md. commit/tag/push ورقم بناء ما بعد الالتزام ومحاولتا نشر Worker/Pages الواحدة لكل مورد بانتظار استكمال نهاية المرحلة.

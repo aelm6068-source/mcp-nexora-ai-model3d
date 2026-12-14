@@ -1,6 +1,6 @@
 import { BRIDGE_LIMITS, type BrowserRequest } from "./ai-bridge-protocol";
 
-export const DEFAULT_BRIDGE_ORIGIN = "https://nexora-ai-bridge.jdkssjjxsi.workers.dev";
+export const DEFAULT_BRIDGE_ORIGIN = import.meta.env.VITE_BRIDGE_ORIGIN || "https://nexora-ai-bridge.jdkssjjxsi.workers.dev";
 
 const MAX_MESSAGE_BYTES = BRIDGE_LIMITS.maxBodyBytes;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -18,6 +18,8 @@ export interface BridgeSession {
   manageToken: string;
   expiresAt: number;
   ttlHours: number;
+  projectId?: string;
+  projectToken?: string;
 }
 
 export interface BridgeActivity {
@@ -115,13 +117,14 @@ export class AiBridgeClient {
 
   constructor(origin = DEFAULT_BRIDGE_ORIGIN) {
     const parsed = new URL(origin);
-    if (parsed.protocol !== "https:") throw new Error("Bridge origin must use HTTPS.");
+    const local = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (parsed.protocol !== "https:" && !(local && parsed.protocol === "http:")) throw new Error("Bridge origin must use HTTPS, or HTTP on localhost.");
     this.origin = parsed.origin;
   }
 
-  async createSession(ttlHours?: number): Promise<BridgeSession> {
+  async createSession(ttlHours?: number, project?: { projectId: string; projectToken: string; scene: unknown }): Promise<BridgeSession> {
     const ttl = normalizeTtl(ttlHours);
-    return this.requestSession("/api/sessions", "POST", { ttlHours: ttl });
+    return this.requestSession("/api/sessions", "POST", { ttlHours: ttl, ...(project ?? {}) });
   }
 
   async getStatus(session: BridgeSession): Promise<BridgeStatus> {
@@ -192,6 +195,10 @@ export class AiBridgeClient {
     const payload = await this.requestJson(path, method, body, manageToken);
     if (!isRecord(payload) || typeof payload.id !== "string" || !UUID_RE.test(payload.id) || typeof payload.secret !== "string" || !TOKEN_RE.test(payload.secret) || typeof payload.manageToken !== "string" && !manageToken || typeof payload.expiresAt !== "number" || typeof payload.ttlHours !== "number") throw new Error(GENERIC_ERROR);
     const result: BridgeSession = { id: payload.id, secret: payload.secret, manageToken: typeof payload.manageToken === "string" ? payload.manageToken : manageToken!, expiresAt: payload.expiresAt, ttlHours: payload.ttlHours };
+    if (typeof payload.projectId === "string" && TOKEN_RE.test(String(payload.projectToken))) {
+      result.projectId = payload.projectId;
+      result.projectToken = String(payload.projectToken);
+    }
     return result;
   }
 
@@ -220,7 +227,7 @@ export class AiBridgeClient {
     if (this.intentionallyDisconnected || !this.session) return;
     const session = this.session;
     const generation = ++this.socketGeneration;
-    const websocketOrigin = this.origin.replace(/^https:/, "wss:");
+    const websocketOrigin = this.origin.replace(/^https:/, "wss:").replace(/^http:/, "ws:");
     this.authenticated = false;
     this.emitState("connecting");
     let socket: WebSocket;
