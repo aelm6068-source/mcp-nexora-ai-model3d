@@ -136,3 +136,8 @@
 2026-12-15 | stage-9a U local acceptance | نجح typecheck؛ Vitest 47/47؛ Worker 18/18؛ typecheck:worker؛ converter 5/5؛ MCP SDK smoke المحلي 9 أدوات؛ worker dry-run 972.93 KiB/186.68 KiB gzip؛ Playwright 75/75؛ PWA 5/5؛ Cloud E2E المحلي 1/1 بعد إغلاق الصفحة وتنفيذ MCP ثم إعادة فتح المشروع. أُصلح انتظار اختباري غير حتمي وأعيدت المجموعة بنجاح.
 2026-12-15 | stage-9a U measurements | وثقت قياسات Workerd المحلية لمشهد 50 كرة و48,000 مثلث، 30 تشغيلًا لكل دفعة: p95/max بالمللي ثانية 1:2/4، 10:1/2، 25:2/2، 50:1/1، 100:2/2؛ لا تمثل القياسات عداد CPU سحابيًا.
 2026-12-15 | stage-9a U records | حُدّثت PROGRESS.md وWORK_LOG.txt وDECISIONS.md وSECURITY_NOTES.md. commit/tag/push ورقم بناء ما بعد الالتزام ومحاولتا نشر Worker/Pages الواحدة لكل مورد بانتظار استكمال نهاية المرحلة.
+
+2026-12-15 | 91f7a42 stage-9a push | دفعت commit U والوسم المشروح stage-9a إلى origin/main؛ تحقق نجاح الدفع إلى المستودع المحدد.
+2026-12-15 | stage-9a post-commit build | نجح npm run build بعد commit، وأثبت الفحص البرمجي ظهور build ID 91f7a42 داخل dist؛ المساحة المتاحة 25GB وinodes متاحة 1,151,847 (39% استخدامًا).
+2026-12-15 | stage-9a Worker deploy | نجحت محاولة Worker الوحيدة بالإصدار ee7b46d4-9af1-48b0-aa12-892bb05634a7، 972.93 KiB/186.68 KiB gzip؛ رابط الخدمة https://nexora-ai-bridge.jdkssjjxsi.workers.dev.
+2026-12-15 | stage-9a Pages preview | نجحت محاولة Pages الوحيدة على https://22f0fade.mcp-nexora-ai-model3d.pages.dev والـalias https://preview.mcp-nexora-ai-model3d.pages.dev؛ HTTP health/preview/alias أعاد 200. لم يُختبر Chromium أو MCP حيًا على الإنتاج.

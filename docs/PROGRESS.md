@@ -245,3 +245,8 @@
 **التحقق المحلي:** `npm run typecheck`؛ Vitest ‏47/47؛ `npm run test:worker` ‏18/18؛ `typecheck:worker`؛ التحويل ‏5/5؛ MCP SDK smoke المحلي ‏9 أدوات على مساري المصادقة؛ Worker dry-run ‏972.93 KiB (186.68 KiB gzip)؛ Playwright ‏75/75 على 7 مقاسات × لغتين × 4 ثيمات مع اختبارات المحرر؛ PWA ‏5/5؛ واختبار Cloud E2E المحلي عبر `wrangler dev` ‏1/1، يغلق الصفحة وينفذ MCP ثم يعيد فتح التصميم ويتحقق من الكائن والrevision. اكتُشف انتظار غير حتمي في اختبار إعادة إرسال المهمة بعد انقطاع WebSocket، واستُبدل بانتظار شرطي؛ أعيدت المجموعة بنجاح.
 
 **البناء والالتزام والنشر:** بعد commit سيعاد بناء الإنتاج للتحقق من build ID، ثم يسجل commit والوسم والدفع. تُنفذ محاولة نشر واحدة لكل مورد تغيّر في U بعد الدفع؛ لا يستخدم Chromium الحي على الإنتاج. تُضاف النتيجة والرابط بعد محاولة النشر.
+
+
+### نتيجة الالتزام والبناء والنشر لـU — 2026-12-15
+
+دُفع commit [`91f7a42`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/91f7a42) والوسم [`stage-9a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-9a) إلى `origin/main`. أعيد بناء الإنتاج بعد الالتزام، وأُثبت معرّف البناء `91f7a42` داخل `dist`. نجحت محاولة Worker الوحيدة: الإصدار `ee7b46d4-9af1-48b0-aa12-892bb05634a7` على https://nexora-ai-bridge.jdkssjjxsi.workers.dev، بحزمة 972.93 KiB (186.68 KiB gzip). نجحت محاولة Pages preview الوحيدة على https://22f0fade.mcp-nexora-ai-model3d.pages.dev، alias https://preview.mcp-nexora-ai-model3d.pages.dev؛ أعادت الروابط الثلاثة للـWorker health والـpreview والـalias HTTP 200. لم يُجر اختبار MCP أو Chromium حي على الإنتاج؛ التحقق الوظيفي الكامل بقي محليًا ضد `wrangler dev`.
