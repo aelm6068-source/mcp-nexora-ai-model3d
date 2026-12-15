@@ -261,3 +261,8 @@
 **التحقق المحلي:** نجح `npm run typecheck` و`npm run typecheck:worker`، واختبارات الوحدة 53/53 (بما فيها 4 اختبارات لصور دائرة ومستطيل ومزهرية مولدة)، واختبارات Worker ‏18/18، و`worker:smoke` مع 11 أداة عبر مساري رابط السر وBearer على `wrangler dev`، وPlaywright الكامل 76/76، وPWA ‏5/5. شملت مصفوفة الاستجابة 56 تركيبة من 7 مقاسات × لغتين × 4 ثيمات. الاختبار المحدد `capture_views exports PNG and JPEG offscreen without moving the user camera; reference images persist and delete locally` اجتاز 1/1، ويتضمن فتح قائمة الإجراءات بالنقر الفعلي بعد إعادة التحميل، وليس استدعاء DOM مباشرًا.
 
 **البناء والالتزام والنشر:** سيعاد بناء الإنتاج بعد الالتزام للتحقق من معرّف البناء، ثم يُدفع commit والوسم [`stage-9b`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-9b). تحفظ محاولة نشر واحدة لكل من Worker وPages إلى ما بعد الدفع. لا يُجرى Chromium أو MCP حيًا على الإنتاج؛ التحقق الوظيفي يستخدم `wrangler dev` محليًا.
+
+
+### نتيجة الالتزام والبناء والنشر لـV — 2026-12-15
+
+دُفع commit [`6087014`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/6087014) والوسم [`stage-9b`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-9b) إلى `origin/main`. نجح `npm run build` بعد الالتزام، وظهر build ID `6087014` في حزمة التطبيق و`dist/sw.js`. نجحت محاولة Worker الوحيدة بالإصدار `f7d9e955-98fc-436f-88c2-98e23e1b17d0` على https://nexora-ai-bridge.jdkssjjxsi.workers.dev، ونجحت محاولة Pages الوحيدة على https://e382030d.mcp-nexora-ai-model3d.pages.dev مع alias https://preview.mcp-nexora-ai-model3d.pages.dev. أعادت health وPages والـalias HTTP 200، وتأكد معرّف البناء داخل حزمة Pages المنشورة. لم يُختبر Chromium أو MCP على الإنتاج؛ الاختبارات الوظيفية اقتصرت على البيئة المحلية.
