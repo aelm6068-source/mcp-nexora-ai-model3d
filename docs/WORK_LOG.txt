@@ -161,3 +161,6 @@
 2026-12-15 | stage-9c W records | حدّثت PROGRESS.md وWORK_LOG.txt وDECISIONS.md وSECURITY_NOTES.md؛ commit/tag/push والبناء بعد الالتزام ونشر Worker وPages لم ينفذ بعد.
 2026-12-15 | stage-9c W final hardening | شددت Zod بحيث تُرفض أسماء Web المكوّنة من مسافات قبل التنفيذ بدل رمي استثناء أثناء إنشاء الرسم؛ أضيفت الحالة إلى اختبار Web Engine ونجحت الوحدة 60/60 وtypecheck.
 2026-12-15 | stage-9c W final rerun | بعد إصلاح trim لاسم Web، نجحت الوحدة 60/60 وWorker 18/18 وPlaywright 78/78 وPWA 5/5؛ IoU 0.9510558، وقياس 4× CPU: Worker 98ms، إجمالي 670ms، resolution 96، 2304 مثلثات.
+2026-12-15 | 712f92a / stage-9c | ثبتت مرحلة W بعد اجتياز القبول؛ دُفع main والوسم stage-9c إلى مستودع المشروع.
+2026-12-15 | stage-9c post-commit build | نجح npm run build على 712f92a؛ تحقق ظهور build ID في dist/sw.js وحزمة التطبيق، وبقي git نظيفًا.
+2026-12-15 | stage-9c deployments | نجح نشر Worker مرة واحدة (version 0f43e7cd-1e45-40f8-b0a2-84f6dbb012aa، 1004.37 KiB/192.49 KiB gzip) وPages مرة واحدة؛ Pages preview https://d52aa495.mcp-nexora-ai-model3d.pages.dev. أعاد /health وPages HTTP 200. لم يُختبر MCP أو Chromium على الإنتاج؛ توقفت بعد W.

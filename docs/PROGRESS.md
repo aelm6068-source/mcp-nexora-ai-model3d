@@ -282,3 +282,8 @@
 
 
 **إعادة القبول النهائية بعد تقوية Zod:** نجحت الوحدة 60/60 وWorker 18/18 وPlaywright 78/78 وPWA 5/5، مع مرور حالة اسم Web فارغ دون تغيير المشهد. قياس المزهرية في التشغيل الأخير: IoU ‏0.9510558؛ تحت throttling ‏4× سجّل Worker ‏98ms والطلب الكلي ‏670ms، بدقة 96 و2304 مثلثات. هذه القراءة الأخيرة تستبدل عينة الأداء الأسبق.
+
+
+### نتيجة الالتزام والبناء والنشر لـW — 2026-12-15
+
+دُفع commit [`712f92a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/712f92a) والوسم [`stage-9c`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-9c) إلى `origin/main`. أعيد بناء الإنتاج بعد الالتزام، وظهر build ID `712f92a` في `dist/sw.js` وحزمة التطبيق. نجح Worker deployment مرة واحدة، version ID `0f43e7cd-1e45-40f8-b0a2-84f6dbb012aa`، على https://nexora-ai-bridge.jdkssjjxsi.workers.dev؛ حجم الرفع 1004.37 KiB (192.49 KiB gzip). نجحت محاولة Pages الوحيدة على https://d52aa495.mcp-nexora-ai-model3d.pages.dev. أعاد Pages HTTP 200 وأعاد Worker `/health` HTTP 200. لم يُختبر MCP أو Chromium على الإنتاج، ولم يُجر اختبار هاتف فعلي أو قياس CPU سحابي؛ توقف الطابور هنا بعد W.
