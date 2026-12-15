@@ -3,9 +3,10 @@ import { getViewportMetrics } from "./renderer-metrics";
 import { checkGlbFileSize, LEVEL_LIMITS, QUALITY_LEVELS, type QualityLevel } from "./engine/limits";
 import { CommandEngine, type OperationResult } from "./engine/engine";
 import { hashSceneState } from "./engine/hash";
-import { captureViewAngles, captureViewsSchema, compareToReferenceSchema, executeCommandsInputSchema, mcpCaptureViewsSchema, mcpCompareToReferenceSchema, mcpImportGlbSchema, type CaptureViewsCommand, type CompareToReferenceCommand, type Material, type Transform } from "./engine/schemas";
+import { analyzeReferencePixels, type ReferencePixelAnalysis } from "./engine/reference-analysis";
+import { captureViewAngles, captureViewsSchema, compareToReferenceSchema, executeCommandsInputSchema, mcpAnalyzeReferenceSchema, mcpCaptureViewsSchema, mcpCompareToReferenceSchema, mcpImportGlbSchema, mcpSetReferenceFrameSchema, type CaptureViewsCommand, type CompareToReferenceCommand, type Material, type Transform } from "./engine/schemas";
 import type { DesignViewportBridge, EditorTool } from "./design-bridge";
-import { deleteOfflineCommand, deleteOfflineCommands, deleteStoredAsset, deleteStoredAssets, deleteStoredCloudProject, deleteStoredDesign, deleteStoredReference, enqueueOfflineCommand, readOfflineCommands, readStoredAssets, readStoredCloudProject, readStoredDesign, readStoredReference, writeStoredAsset, writeStoredCloudProject, writeStoredDesign, writeStoredReference, type StoredCloudProject, type StoredDesign, type StoredGlbAsset, type StoredProjectMetadata, type StoredReferenceImage } from "./design-storage";
+import { deleteOfflineCommand, deleteOfflineCommands, deleteStoredAsset, deleteStoredAssets, deleteStoredCloudProject, deleteStoredDesign, deleteStoredReference, enqueueOfflineCommand, readOfflineCommands, readStoredAssets, readStoredCloudProject, readStoredDesign, readStoredReferences, writeStoredAsset, writeStoredCloudProject, writeStoredDesign, writeStoredReference, type StoredCloudProject, type StoredDesign, type StoredGlbAsset, type StoredProjectMetadata, type StoredReferenceImage } from "./design-storage";
 import type { GlbPreparationResult } from "./glb-import";
 import type { ImportSource } from "./engine/schemas";
 import type { CapturedViewsResult, ReferenceComparisonResult } from "./renderer";
@@ -374,6 +375,10 @@ const copy = {
     importGlb: "استيراد GLB",
     referenceAction: "المرجع",
     referenceControls: "مقارنة بالصورة المرجعية",
+    referenceRole: "دور الصورة",
+    referenceLimit: "يمكن حفظ أربع صور مرجعية كحد أقصى لكل مشروع.",
+    captureOverlayReference: "إظهار صورة المرجع فوق اللقطة",
+    captureGrid: "إظهار شبكة إحداثيات مرقّمة كل 10%",
     referenceOpacity: "شفافية المرجع",
     addReference: "إضافة صورة مرجعية",
     replaceReference: "استبدال الصورة",
@@ -646,6 +651,10 @@ const copy = {
     importGlb: "Import GLB",
     referenceAction: "Reference",
     referenceControls: "Compare with reference",
+    referenceRole: "Reference image role",
+    referenceLimit: "A project can store up to four reference images.",
+    captureOverlayReference: "Overlay the reference image on captures",
+    captureGrid: "Show a coordinate grid numbered every 10%",
     referenceOpacity: "Reference opacity",
     addReference: "Add reference image",
     replaceReference: "Replace image",
@@ -1038,7 +1047,10 @@ let persistenceWarning = false;
 let designLoadInProgress: string | null = null;
 let storedGlbAssets: StoredGlbAsset[] = [];
 let storedReferenceImage: StoredReferenceImage | null = null;
+let storedReferenceImages: StoredReferenceImage[] = [];
+let selectedReferenceView: (typeof captureViewAngles)[number] = "front";
 let referenceObjectUrl: string | null = null;
+const referenceObjectUrls = new Map<(typeof captureViewAngles)[number], string>();
 let referenceOpen = false;
 let referenceOpacity = 0.5;
 let referenceStatus = "";
@@ -1056,6 +1068,8 @@ let captureWidth = 512;
 let captureHeight = 512;
 let captureFormat: "png" | "jpeg" = "png";
 let captureContactSheet = false;
+let captureOverlayReference = false;
+let captureGrid = false;
 let captureTarget: "scene" | "selected" = "scene";
 let selectedCaptureViews = new Set<string>(captureViewAngles);
 let glbImportDialogOpen = false;
@@ -1356,9 +1370,14 @@ function getProject(id: string): Project | undefined {
 }
 
 function designBridge(): DesignViewportBridge {
+  const scene = activeEngine?.getScene();
   return {
-    objects: activeEngine?.getScene().objects ?? [],
+    objects: scene?.objects ?? [],
     assets: new Map(storedGlbAssets.map((asset) => [asset.assetId, asset.optimized])),
+    referenceImages: storedReferenceImages.map((reference) => ({ ...reference, view: reference.view ?? "front" })),
+    referenceFrames: scene?.referenceFrames ?? [],
+    referenceVisible: referenceOpen,
+    referenceOpacity,
     selectedId: selectedObjectId,
     hiddenIds: hiddenObjectIds,
     tool: activeTool,
@@ -1374,8 +1393,15 @@ function designBridge(): DesignViewportBridge {
 }
 
 function revokeReferenceObjectUrl(): void {
-  if (referenceObjectUrl) URL.revokeObjectURL(referenceObjectUrl);
+  for (const url of referenceObjectUrls.values()) URL.revokeObjectURL(url);
+  referenceObjectUrls.clear();
   referenceObjectUrl = null;
+}
+
+function selectReferenceView(view: (typeof captureViewAngles)[number]): void {
+  selectedReferenceView = view;
+  storedReferenceImage = storedReferenceImages.find((reference) => (reference.view ?? "front") === view) ?? null;
+  referenceObjectUrl = referenceObjectUrls.get(view) ?? null;
 }
 
 let cloudQueueDraining = false;
@@ -1532,6 +1558,8 @@ function ensureDesignSession(project: Project): void {
   activeEngine = new CommandEngine(project.level);
   storedGlbAssets = [];
   storedReferenceImage = null;
+  storedReferenceImages = [];
+  selectedReferenceView = "front";
   referenceOpen = false;
   referencePanelOpen = false;
   moreToolsOpen = false;
@@ -1555,13 +1583,17 @@ function ensureDesignSession(project: Project): void {
   persistenceWarning = false;
   designLoadInProgress = project.id;
 
-  void Promise.all([readStoredDesign(project.id), readStoredAssets(project.id), readStoredReference(project.id), readStoredCloudProject(project.id).catch(() => null)]).then(async ([stored, assets, reference, cloudLink]) => {
+  void Promise.all([readStoredDesign(project.id), readStoredAssets(project.id), readStoredReferences(project.id), readStoredCloudProject(project.id).catch(() => null)]).then(async ([stored, assets, references, cloudLink]) => {
     const route = getRoute();
     if (activeDesignId !== project.id || route.kind !== "design" || route.id !== project.id) return;
     storedGlbAssets = assets;
-    storedReferenceImage = reference;
-    if (reference) {
-      referenceObjectUrl = URL.createObjectURL(reference.blob);
+    storedReferenceImages = references;
+    for (const reference of references) {
+      const view = reference.view ?? "front";
+      referenceObjectUrls.set(view, URL.createObjectURL(reference.blob));
+    }
+    if (references.length > 0) {
+      selectReferenceView(references.some((reference) => (reference.view ?? "front") === "front") ? "front" : (references[0]!.view ?? "front"));
       referenceOpen = true;
       referencePanelOpen = true;
     }
@@ -1648,11 +1680,68 @@ function persistActiveDesign(): void {
   });
 }
 
-async function saveReferenceImage(file: File | undefined): Promise<void> {
+async function decodeReferencePixels(reference: StoredReferenceImage): Promise<{ data: Uint8ClampedArray; width: number; height: number }> {
+  const bitmap = await createImageBitmap(reference.blob);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Could not read the reference image pixels.");
+    context.drawImage(bitmap, 0, 0);
+    return { data: context.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width, height: canvas.height };
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function makeReferenceGridImage(blob: Blob): Promise<string> {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const scale = Math.min(1, 512 / bitmap.width, 512 / bitmap.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not prepare the reference grid image.");
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const stepX = canvas.width / 10;
+    const stepY = canvas.height / 10;
+    context.save();
+    context.lineWidth = Math.max(1, canvas.width / 400);
+    context.strokeStyle = "rgba(255,255,255,0.82)";
+    context.fillStyle = "rgba(0,0,0,0.78)";
+    context.font = `bold ${Math.max(9, Math.round(canvas.width / 32))}px sans-serif`;
+    for (let index = 0; index <= 10; index += 1) {
+      const x = index * stepX;
+      const y = index * stepY;
+      context.beginPath(); context.moveTo(x, 0); context.lineTo(x, canvas.height); context.stroke();
+      context.beginPath(); context.moveTo(0, y); context.lineTo(canvas.width, y); context.stroke();
+      const label = `${index * 10}%`;
+      context.fillText(label, Math.min(x + 3, Math.max(0, canvas.width - context.measureText(label).width)), Math.min(canvas.height - 3, Math.max(10, y + 12)));
+    }
+    context.restore();
+    return canvas.toDataURL("image/jpeg", 0.78);
+  } finally {
+    bitmap.close();
+  }
+}
+
+function referenceAnalysisSummary(view: string, analysis: ReferencePixelAnalysis): string {
+  return `${view}: ${analysis.foregroundMode} silhouette, ${analysis.boundingBox.width}×${analysis.boundingBox.height}px (${analysis.aspectRatio.toFixed(3)}), ${analysis.foregroundPixels} foreground pixels, ${analysis.contour.length} contour points, ${analysis.palette.length} dominant colors.`;
+}
+
+async function saveReferenceImage(file: File | undefined, view: (typeof captureViewAngles)[number] = selectedReferenceView): Promise<void> {
   if (!file) return;
   const projectId = activeDesignId;
   const project = projectId ? getProject(projectId) : undefined;
   if (!projectId || !project) return;
+  const replacing = storedReferenceImages.some((reference) => (reference.view ?? "front") === view);
+  if (!replacing && storedReferenceImages.length >= 4) {
+    referenceStatus = t("referenceLimit");
+    render();
+    return;
+  }
   referenceComparisonRequestId += 1;
   referenceComparisonResult = null;
   referenceComparisonPending = false;
@@ -1686,15 +1775,20 @@ async function saveReferenceImage(file: File | undefined): Promise<void> {
     }
     bitmap.close();
     bitmap = null;
-    const record: StoredReferenceImage = { projectId, fileName: file.name, width, height, blob, savedAt: new Date().toISOString() };
+    const savedAt = new Date().toISOString();
+    const record: StoredReferenceImage = { projectId, view, fileName: file.name, width, height, blob, savedAt };
     await writeStoredReference(record);
     if (activeDesignId !== projectId) return;
-    revokeReferenceObjectUrl();
-    storedReferenceImage = record;
-    referenceObjectUrl = URL.createObjectURL(blob);
+    const oldUrl = referenceObjectUrls.get(view);
+    if (oldUrl) URL.revokeObjectURL(oldUrl);
+    referenceObjectUrls.set(view, URL.createObjectURL(blob));
+    storedReferenceImages = [...storedReferenceImages.filter((reference) => (reference.view ?? "front") !== view), record];
+    selectReferenceView(view);
     referenceOpen = true;
     referenceOpacity = 0.5;
     referenceStatus = t("referenceSaved");
+    const metadata = await runEditorCommand({ command: "set_reference_image", view, file_name: file.name, width, height, saved_at: savedAt }, "user", projectId);
+    if (!metadata?.ok) throw new Error(t("referenceFailed"));
   } catch (error) {
     if (activeDesignId === projectId) referenceStatus = `${t("referenceFailed")} ${error instanceof Error ? error.message : ""}`.trim();
   } finally {
@@ -1706,17 +1800,28 @@ async function saveReferenceImage(file: File | undefined): Promise<void> {
 async function removeReferenceImage(): Promise<void> {
   const projectId = activeDesignId;
   if (!projectId) return;
+  const removedView = selectedReferenceView;
   referenceComparisonRequestId += 1;
   referenceComparisonResult = null;
   referenceComparisonPending = false;
   referenceComparisonError = "";
   try {
-    await deleteStoredReference(projectId);
+    await deleteStoredReference(projectId, removedView);
     if (activeDesignId !== projectId) return;
-    revokeReferenceObjectUrl();
-    storedReferenceImage = null;
-    referenceOpen = false;
+    const oldUrl = referenceObjectUrls.get(removedView);
+    if (oldUrl) URL.revokeObjectURL(oldUrl);
+    referenceObjectUrls.delete(removedView);
+    storedReferenceImages = storedReferenceImages.filter((reference) => (reference.view ?? "front") !== removedView);
+    const next = storedReferenceImages[0];
+    if (next) selectReferenceView(next.view ?? "front");
+    else {
+      storedReferenceImage = null;
+      referenceObjectUrl = null;
+      referenceOpen = false;
+    }
     referenceStatus = t("referenceRemoved");
+    const metadata = await runEditorCommand({ command: "set_reference_image", view: removedView, remove: true }, "user", projectId);
+    if (!metadata?.ok) throw new Error(t("referenceFailed"));
   } catch (error) {
     if (activeDesignId === projectId) referenceStatus = `${t("referenceFailed")} ${error instanceof Error ? error.message : ""}`.trim();
   }
@@ -1965,7 +2070,8 @@ async function performCaptureViews(request: CaptureViewsCommand, projectId: stri
 
 async function performReferenceComparison(request: CompareToReferenceCommand, projectId: string, actor: "user" | "console" | "ai", requestId: number): Promise<ReferenceComparisonResult | null> {
   try {
-    const reference = await readStoredReference(projectId);
+    const references = await readStoredReferences(projectId);
+    const reference = references.find((item) => (item.view ?? "front") === request.angle) ?? references.find((item) => (item.view ?? "front") === "front") ?? references[0] ?? null;
     if (!reference) throw new Error(t("referenceCompareNoImage"));
     const module = await loadViewportModule();
     const result = await module.compareDesignToReference(request, reference.blob);
@@ -2227,11 +2333,12 @@ function renderReferencePanel(): string {
   const viewLabels: Record<(typeof captureViewAngles)[number], CopyKey> = {
     front: "captureFront", back: "captureBack", left: "captureLeft", right: "captureRight", top: "captureTop", three_quarter: "captureThreeQuarter",
   };
+  const roleOptions = captureViewAngles.map((view) => `<option value="${view}" ${selectedReferenceView === view ? "selected" : ""}>${t(viewLabels[view])}${storedReferenceImages.some((reference) => (reference.view ?? "front") === view) ? " · ✓" : ""}</option>`).join("");
   const comparisonControls = hasReference
     ? `<div class="reference-compare-controls"><label class="reference-compare-field"><span>${t("referenceCompareAngle")}</span><select id="reference-compare-angle">${captureViewAngles.map((view) => `<option value="${view}" ${referenceCompareAngle === view ? "selected" : ""}>${t(viewLabels[view])}</option>`).join("")}</select></label><label class="reference-compare-check"><input id="reference-compare-best" type="checkbox" ${referenceSearchBestView ? "checked" : ""} /><span>${t("referenceCompareBest")}</span></label><label class="reference-compare-field"><span>${t("referenceCompareTolerance")}</span><input id="reference-compare-tolerance" type="number" min="0" max="128" step="1" value="${referenceBackgroundTolerance}" inputmode="numeric" /></label><button class="button-primary" type="button" data-action="compare-reference" ${referenceComparisonPending ? "disabled" : ""}>${referenceComparisonPending ? t("referenceComparePending") : t("referenceCompareButton")}</button></div>`
     : "";
   const comparisonStatus = referenceComparisonPending ? t("referenceComparePending") : referenceComparisonError;
-  return `<section class="reference-panel" aria-labelledby="reference-heading"><div class="reference-panel-heading"><h2 id="reference-heading">${t("referenceControls")}</h2>${storedReferenceImage ? `<span class="reference-file-name">${escapeHtml(storedReferenceImage.fileName)} · ${numberFormat(storedReferenceImage.width)} × ${numberFormat(storedReferenceImage.height)} px</span>` : ""}</div><input class="visually-hidden" id="reference-file" type="file" accept="image/png,image/jpeg,image/webp" aria-label="${storedReferenceImage ? t("replaceReference") : t("addReference")}" /><div class="reference-actions"><button class="button-secondary" type="button" data-action="choose-reference">${storedReferenceImage ? t("replaceReference") : t("addReference")}</button>${hasReference ? `<button class="button-secondary" type="button" data-action="toggle-reference">${referenceOpen ? t("hideReference") : t("showReference")}</button><button class="button-quiet" type="button" data-action="remove-reference">${t("removeReference")}</button>` : ""}</div>${hasReference ? `<label class="reference-opacity-field" for="reference-opacity"><span>${t("referenceOpacity")}</span><input id="reference-opacity" type="range" min="0" max="1" step="0.05" value="${referenceOpacity}" aria-label="${t("referenceOpacity")}" /></label>${comparisonControls}` : ""}<p class="reference-status" role="status" aria-live="polite">${escapeHtml(referenceStatus)}</p><p class="reference-comparison-status" role="status" aria-live="polite">${escapeHtml(comparisonStatus)}</p>${renderReferenceComparison()}</section>`;
+  return `<section class="reference-panel" aria-labelledby="reference-heading"><div class="reference-panel-heading"><h2 id="reference-heading">${t("referenceControls")}</h2>${storedReferenceImage ? `<span class="reference-file-name">${t(viewLabels[selectedReferenceView])} · ${escapeHtml(storedReferenceImage.fileName)} · ${numberFormat(storedReferenceImage.width)} × ${numberFormat(storedReferenceImage.height)} px</span>` : ""}</div><label class="reference-role-field" for="reference-view"><span>${t("referenceRole")}</span><select id="reference-view">${roleOptions}</select></label><p class="reference-count">${numberFormat(storedReferenceImages.length)} / 4</p><input class="visually-hidden" id="reference-file" type="file" accept="image/png,image/jpeg,image/webp" aria-label="${storedReferenceImage ? t("replaceReference") : t("addReference")}" /><div class="reference-actions"><button class="button-secondary" type="button" data-action="choose-reference">${storedReferenceImage ? t("replaceReference") : t("addReference")}</button>${hasReference ? `<button class="button-secondary" type="button" data-action="toggle-reference">${referenceOpen ? t("hideReference") : t("showReference")}</button><button class="button-quiet" type="button" data-action="remove-reference">${t("removeReference")}</button>` : ""}</div>${hasReference ? `<label class="reference-opacity-field" for="reference-opacity"><span>${t("referenceOpacity")}</span><input id="reference-opacity" type="range" min="0" max="1" step="0.05" value="${referenceOpacity}" aria-label="${t("referenceOpacity")}" /></label>${comparisonControls}` : ""}<p class="reference-status" role="status" aria-live="polite">${escapeHtml(referenceStatus)}</p><p class="reference-comparison-status" role="status" aria-live="polite">${escapeHtml(comparisonStatus)}</p>${renderReferenceComparison()}</section>`;
 }
 
 function renderCaptureControls(project: Project): string {
@@ -2241,7 +2348,7 @@ function renderCaptureControls(project: Project): string {
   const viewLabels: Record<(typeof captureViewAngles)[number], CopyKey> = {
     front: "captureFront", back: "captureBack", left: "captureLeft", right: "captureRight", top: "captureTop", three_quarter: "captureThreeQuarter",
   };
-  return `<section class="capture-controls" aria-labelledby="capture-heading"><div class="capture-controls-heading"><div><h2 id="capture-heading">${t("captureViewsLabel")}</h2><p>${activeLocale === "ar" ? `الحد الأقصى ${numberFormat(maxImageDimension)} × ${numberFormat(maxImageDimension)} px` : `Maximum ${numberFormat(maxImageDimension)} × ${numberFormat(maxImageDimension)} px`}</p></div><button class="button-primary" type="button" data-action="capture-views" ${capturePending || selectedCaptureViews.size === 0 ? "disabled" : ""}>${capturePending ? t("capturePending") : t("captureNow")}</button></div><div class="capture-options"><label class="capture-option-field"><span>${t("captureTarget")}</span><select id="capture-target"><option value="scene" ${!useSelected ? "selected" : ""}>${t("captureScene")}</option><option value="selected" ${useSelected ? "selected" : ""} ${object ? "" : "disabled"}>${object ? `${t("captureSelected")}: ${escapeHtml(object.name)}` : t("captureSelected")}</option></select></label><div class="capture-dimensions"><label class="capture-option-field"><span>${t("captureSize")}</span><input id="capture-width" type="number" min="1" max="${maxImageDimension}" value="${captureWidth}" inputmode="numeric" aria-label="${t("captureSize")} — width" /></label><label class="capture-option-field"><span>${activeLocale === "ar" ? "الارتفاع" : "Height"}</span><input id="capture-height" type="number" min="1" max="${maxImageDimension}" value="${captureHeight}" inputmode="numeric" aria-label="${activeLocale === "ar" ? "الارتفاع" : "Height"}" /></label></div><label class="capture-option-field"><span>${t("captureFormat")}</span><select id="capture-format"><option value="png" ${captureFormat === "png" ? "selected" : ""}>${t("capturePng")}</option><option value="jpeg" ${captureFormat === "jpeg" ? "selected" : ""}>${t("captureJpeg")}</option></select></label><label class="capture-checkbox"><input id="capture-contact-sheet" type="checkbox" ${captureContactSheet ? "checked" : ""} /><span>${t("captureContactSheet")}</span></label><fieldset class="capture-view-fieldset"><legend>${t("captureViewsLabel")}</legend><div class="capture-view-options">${captureViewAngles.map((view) => `<label><input type="checkbox" data-capture-view="${view}" ${selectedCaptureViews.has(view) ? "checked" : ""} /><span>${t(viewLabels[view])}</span></label>`).join("")}</div></fieldset></div><p class="capture-status" role="status" aria-live="polite">${capturePending ? t("capturePending") : escapeHtml(captureError)}</p></section>`;
+  return `<section class="capture-controls" aria-labelledby="capture-heading"><div class="capture-controls-heading"><div><h2 id="capture-heading">${t("captureViewsLabel")}</h2><p>${activeLocale === "ar" ? `الحد الأقصى ${numberFormat(maxImageDimension)} × ${numberFormat(maxImageDimension)} px` : `Maximum ${numberFormat(maxImageDimension)} × ${numberFormat(maxImageDimension)} px`}</p></div><button class="button-primary" type="button" data-action="capture-views" ${capturePending || selectedCaptureViews.size === 0 ? "disabled" : ""}>${capturePending ? t("capturePending") : t("captureNow")}</button></div><div class="capture-options"><label class="capture-option-field"><span>${t("captureTarget")}</span><select id="capture-target"><option value="scene" ${!useSelected ? "selected" : ""}>${t("captureScene")}</option><option value="selected" ${useSelected ? "selected" : ""} ${object ? "" : "disabled"}>${object ? `${t("captureSelected")}: ${escapeHtml(object.name)}` : t("captureSelected")}</option></select></label><div class="capture-dimensions"><label class="capture-option-field"><span>${t("captureSize")}</span><input id="capture-width" type="number" min="1" max="${maxImageDimension}" value="${captureWidth}" inputmode="numeric" aria-label="${t("captureSize")} — width" /></label><label class="capture-option-field"><span>${activeLocale === "ar" ? "الارتفاع" : "Height"}</span><input id="capture-height" type="number" min="1" max="${maxImageDimension}" value="${captureHeight}" inputmode="numeric" aria-label="${activeLocale === "ar" ? "الارتفاع" : "Height"}" /></label></div><label class="capture-option-field"><span>${t("captureFormat")}</span><select id="capture-format"><option value="png" ${captureFormat === "png" ? "selected" : ""}>${t("capturePng")}</option><option value="jpeg" ${captureFormat === "jpeg" ? "selected" : ""}>${t("captureJpeg")}</option></select></label><label class="capture-checkbox"><input id="capture-contact-sheet" type="checkbox" ${captureContactSheet ? "checked" : ""} /><span>${t("captureContactSheet")}</span></label><label class="capture-checkbox"><input id="capture-overlay-reference" type="checkbox" ${captureOverlayReference ? "checked" : ""} /><span>${t("captureOverlayReference")}</span></label><label class="capture-checkbox"><input id="capture-grid" type="checkbox" ${captureGrid ? "checked" : ""} /><span>${t("captureGrid")}</span></label><fieldset class="capture-view-fieldset"><legend>${t("captureViewsLabel")}</legend><div class="capture-view-options">${captureViewAngles.map((view) => `<label><input type="checkbox" data-capture-view="${view}" ${selectedCaptureViews.has(view) ? "checked" : ""} /><span>${t(viewLabels[view])}</span></label>`).join("")}</div></fieldset></div><p class="capture-status" role="status" aria-live="polite">${capturePending ? t("capturePending") : escapeHtml(captureError)}</p></section>`;
 }
 
 function renderCaptureResults(): string {
@@ -2274,6 +2381,8 @@ function startCaptureViews(): void {
     height: captureHeight,
     format: captureFormat,
     contact_sheet: captureContactSheet,
+    overlay_reference: captureOverlayReference,
+    grid: captureGrid,
     ...(captureTarget === "selected" && object ? { object_id: object.id } : {}),
   };
   runEditorCommand(request, "user");
@@ -3275,6 +3384,7 @@ app.addEventListener("click", (event: MouseEvent) => {
       if (activeDesignId === projectId) {
         revokeReferenceObjectUrl();
         storedReferenceImage = null;
+        storedReferenceImages = [];
         referenceOpen = false;
       }
       pendingDeleteId = null;
@@ -3416,7 +3526,16 @@ app.addEventListener("change", (event: Event) => {
   if (target instanceof HTMLInputElement && target.id === "reference-file") {
     const file = target.files?.[0];
     target.value = "";
-    if (file) void saveReferenceImage(file);
+    if (file) void saveReferenceImage(file, selectedReferenceView);
+    return;
+  }
+  if (target instanceof HTMLSelectElement && target.id === "reference-view") {
+    if (captureViewAngles.includes(target.value as (typeof captureViewAngles)[number])) {
+      selectReferenceView(target.value as (typeof captureViewAngles)[number]);
+      referenceComparisonResult = null;
+      referenceComparisonRequestId += 1;
+      render();
+    }
     return;
   }
   if (target instanceof HTMLSelectElement && target.id === "reference-compare-angle") {
@@ -3437,6 +3556,14 @@ app.addEventListener("change", (event: Event) => {
   }
   if (target instanceof HTMLInputElement && target.id === "capture-contact-sheet") {
     captureContactSheet = target.checked;
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === "capture-overlay-reference") {
+    captureOverlayReference = target.checked;
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === "capture-grid") {
+    captureGrid = target.checked;
     return;
   }
   if (target instanceof HTMLInputElement && target.dataset.captureView) {
@@ -4076,6 +4203,53 @@ async function performAiBridgeRequest(request: BrowserRequest): Promise<unknown>
       const result = await runEditorCommand({ command: "compare_to_reference", ...input.data }, "ai", projectId);
       if (!result?.ok || !referenceComparisonResult) throw new Error("Comparison failed.");
       return referenceComparisonResult;
+    }
+    if (request.operation === "analyze_reference") {
+      const input = mcpAnalyzeReferenceSchema.safeParse(request.input ?? {});
+      if (!input.success) throw new Error("Invalid reference analysis request.");
+      const references = await readStoredReferences(projectId);
+      const reference = references.find((item) => (item.view ?? "front") === input.data.view);
+      if (!reference) throw new Error(`No ${input.data.view} reference image is stored in this project.`);
+      const pixels = await decodeReferencePixels(reference);
+      const analysis = analyzeReferencePixels({
+        width: pixels.width,
+        height: pixels.height,
+        data: pixels.data,
+        horizontalSegments: input.data.horizontal_segments,
+        verticalSegments: input.data.vertical_segments,
+        includeGrid: input.data.include_grid,
+      });
+      return {
+        view: input.data.view,
+        ...analysis,
+        summary: referenceAnalysisSummary(input.data.view, analysis),
+        ...(input.data.include_grid ? { gridImageDataUrl: await makeReferenceGridImage(reference.blob) } : {}),
+      };
+    }
+    if (request.operation === "set_reference_frame") {
+      const input = mcpSetReferenceFrameSchema.safeParse(request.input ?? {});
+      if (!input.success) throw new Error("Invalid reference frame request.");
+      const references = await readStoredReferences(projectId);
+      const reference = references.find((item) => (item.view ?? "front") === input.data.view);
+      if (!reference) throw new Error(`No ${input.data.view} reference image is stored in this project.`);
+      const result = await runEditorCommand({
+        command: "set_reference_frame",
+        view: input.data.view,
+        image_width_px: reference.width,
+        image_height_px: reference.height,
+        height_m: input.data.height_m,
+        anchor: input.data.anchor,
+        tolerance: input.data.tolerance,
+      }, "ai", projectId, request.requestId);
+      if (!result?.ok) throw new Error("The engine rejected the reference frame.");
+      const calibratedViews = result.scene.referenceFrames.filter((frame) => ["front", "back", "left", "right"].includes(frame.view));
+      const heights = calibratedViews.map((frame) => frame.height_m);
+      const minHeight = Math.min(...heights);
+      const maxHeight = Math.max(...heights);
+      const tolerance = input.data.tolerance;
+      const scaleDifference = maxHeight > 0 ? (maxHeight - minHeight) / maxHeight : 0;
+      const warnings = scaleDifference > tolerance ? [{ code: "REFERENCE_SCALE_MISMATCH", message: `Calibrated front/side image heights differ by ${(scaleDifference * 100).toFixed(1)}%, above the ${(tolerance * 100).toFixed(1)}% tolerance.`, views: calibratedViews.map((frame) => frame.view), difference: scaleDifference, tolerance }] : [];
+      return { view: input.data.view, image_width_px: reference.width, image_height_px: reference.height, height_m: input.data.height_m, anchor: input.data.anchor, frame: result.scene.referenceFrames.find((frame) => frame.view === input.data.view), warnings, result };
     }
     if (request.operation === "import_glb") return await importGlbForAi(request.input, projectId, request.requestId);
     throw new Error("Unsupported bridge operation.");

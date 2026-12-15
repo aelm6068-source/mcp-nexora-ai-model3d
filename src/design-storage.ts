@@ -1,4 +1,4 @@
-import type { SceneStateData } from "./engine/schemas";
+import type { CaptureViewAngle, SceneStateData } from "./engine/schemas";
 import type { QualityLevel } from "./engine/limits";
 
 export interface StoredProjectMetadata {
@@ -61,6 +61,7 @@ export interface StoredGlbAsset {
 
 export interface StoredReferenceImage {
   projectId: string;
+  view?: CaptureViewAngle;
   fileName: string;
   width: number;
   height: number;
@@ -86,10 +87,11 @@ export interface StoredOfflineCommand {
 }
 
 const DATABASE_NAME = "nexora-designs";
-const DATABASE_VERSION = 4;
+const DATABASE_VERSION = 5;
 const PROJECT_STORE = "projects";
 const ASSET_STORE = "assets";
 const REFERENCE_STORE = "references";
+const REFERENCE_IMAGES_STORE = "reference_images";
 const CLOUD_PROJECT_STORE = "cloud_projects";
 const OFFLINE_COMMAND_STORE = "offline_commands";
 
@@ -112,6 +114,22 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!database.objectStoreNames.contains(REFERENCE_STORE)) {
         database.createObjectStore(REFERENCE_STORE, { keyPath: "projectId" });
+      }
+      if (!database.objectStoreNames.contains(REFERENCE_IMAGES_STORE)) {
+        const references = database.createObjectStore(REFERENCE_IMAGES_STORE, { keyPath: ["projectId", "view"] });
+        references.createIndex("projectId", "projectId", { unique: false });
+        const transaction = request.transaction;
+        if (transaction && database.objectStoreNames.contains(REFERENCE_STORE)) {
+          const legacy = transaction.objectStore(REFERENCE_STORE);
+          const cursorRequest = legacy.openCursor();
+          cursorRequest.onsuccess = () => {
+            const cursor = cursorRequest.result;
+            if (!cursor) return;
+            const value = cursor.value as StoredReferenceImage;
+            references.put({ ...value, view: value.view ?? "front" });
+            cursor.continue();
+          };
+        }
       }
       if (!database.objectStoreNames.contains(CLOUD_PROJECT_STORE)) database.createObjectStore(CLOUD_PROJECT_STORE, { keyPath: "projectId" });
       if (!database.objectStoreNames.contains(OFFLINE_COMMAND_STORE)) {
@@ -282,32 +300,69 @@ export async function deleteStoredAssets(projectId: string): Promise<void> {
   await completion;
 }
 
-export async function readStoredReference(projectId: string): Promise<StoredReferenceImage | null> {
+export async function readStoredReferences(projectId: string): Promise<StoredReferenceImage[]> {
   const database = await openDatabase();
-  const transaction = database.transaction(REFERENCE_STORE, "readonly");
+  const transaction = database.transaction([REFERENCE_STORE, REFERENCE_IMAGES_STORE], "readonly");
   const completion = transactionCompletion(transaction);
-  const request = transaction.objectStore(REFERENCE_STORE).get(projectId) as IDBRequest<StoredReferenceImage | undefined>;
-  const result = await new Promise<StoredReferenceImage | null>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result ?? null);
-    request.onerror = () => reject(request.error ?? new Error("Could not read the project reference image."));
+  const referencesPromise = new Promise<StoredReferenceImage[]>((resolve, reject) => {
+      const request = transaction.objectStore(REFERENCE_IMAGES_STORE).index("projectId").getAll(projectId) as IDBRequest<StoredReferenceImage[]>;
+      request.onsuccess = () => resolve(request.result ?? []);
+      request.onerror = () => reject(request.error ?? new Error("Could not read project reference images."));
   });
+  const legacyPromise = new Promise<StoredReferenceImage | null>((resolve, reject) => {
+      const request = transaction.objectStore(REFERENCE_STORE).get(projectId) as IDBRequest<StoredReferenceImage | undefined>;
+      request.onsuccess = () => resolve(request.result ?? null);
+      request.onerror = () => reject(request.error ?? new Error("Could not read the legacy project reference image."));
+  });
+  const [references, legacy] = await Promise.all([referencesPromise, legacyPromise]);
   await completion;
-  return result;
+  const byView = new Map<CaptureViewAngle, StoredReferenceImage>();
+  for (const reference of references) {
+    if (reference.view) byView.set(reference.view, reference);
+  }
+  if (legacy && !byView.has(legacy.view ?? "front")) byView.set(legacy.view ?? "front", { ...legacy, view: legacy.view ?? "front" });
+  return [...byView.values()].sort((left, right) => String(left.view).localeCompare(String(right.view)));
+}
+
+export async function readStoredReference(projectId: string): Promise<StoredReferenceImage | null> {
+  const references = await readStoredReferences(projectId);
+  return references.find((reference) => reference.view === "front") ?? references[0] ?? null;
 }
 
 export async function writeStoredReference(reference: StoredReferenceImage): Promise<void> {
+  const view = reference.view ?? "front";
   const database = await openDatabase();
-  const transaction = database.transaction(REFERENCE_STORE, "readwrite");
+  const stores = view === "front" ? [REFERENCE_IMAGES_STORE, REFERENCE_STORE] : [REFERENCE_IMAGES_STORE];
+  const transaction = database.transaction(stores, "readwrite");
   const completion = transactionCompletion(transaction);
-  transaction.objectStore(REFERENCE_STORE).put(reference);
+  transaction.objectStore(REFERENCE_IMAGES_STORE).put({ ...reference, view });
+  if (view === "front") transaction.objectStore(REFERENCE_STORE).put({ ...reference, view });
   await completion;
 }
 
-export async function deleteStoredReference(projectId: string): Promise<void> {
+export async function deleteStoredReference(projectId: string, view?: CaptureViewAngle): Promise<void> {
   const database = await openDatabase();
-  const transaction = database.transaction(REFERENCE_STORE, "readwrite");
+  const transaction = database.transaction([REFERENCE_STORE, REFERENCE_IMAGES_STORE], "readwrite");
   const completion = transactionCompletion(transaction);
-  transaction.objectStore(REFERENCE_STORE).delete(projectId);
+  const store = transaction.objectStore(REFERENCE_IMAGES_STORE);
+  if (view) store.delete([projectId, view]);
+  else {
+    const index = store.index("projectId");
+    const request = index.openKeyCursor(IDBKeyRange.only(projectId));
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      store.delete(cursor.primaryKey);
+      cursor.continue();
+    };
+  }
+  if (!view) transaction.objectStore(REFERENCE_STORE).delete(projectId);
+  else if (view === "front") {
+    const legacy = transaction.objectStore(REFERENCE_STORE).get(projectId) as IDBRequest<StoredReferenceImage | undefined>;
+    legacy.onsuccess = () => {
+      if (legacy.result) transaction.objectStore(REFERENCE_STORE).delete(projectId);
+    };
+  }
   await completion;
 }
 

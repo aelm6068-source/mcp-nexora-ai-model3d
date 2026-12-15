@@ -101,7 +101,7 @@ async function inspectOfflineShell(browser: Browser, contextOptions: Parameters<
     await expect(page.locator(".topbar")).toBeVisible();
     await expect(page.locator(".settings-trigger")).toBeVisible();
     await page.goto("/#/docs", { waitUntil: "domcontentloaded" });
-    await expect(page.locator(".command-doc-card")).toHaveCount(11);
+    await expect(page.locator(".command-doc-card")).toHaveCount(13);
   } finally {
     await context.close();
   }

@@ -141,3 +141,10 @@
 2026-12-15 | stage-9a post-commit build | نجح npm run build بعد commit، وأثبت الفحص البرمجي ظهور build ID 91f7a42 داخل dist؛ المساحة المتاحة 25GB وinodes متاحة 1,151,847 (39% استخدامًا).
 2026-12-15 | stage-9a Worker deploy | نجحت محاولة Worker الوحيدة بالإصدار ee7b46d4-9af1-48b0-aa12-892bb05634a7، 972.93 KiB/186.68 KiB gzip؛ رابط الخدمة https://nexora-ai-bridge.jdkssjjxsi.workers.dev.
 2026-12-15 | stage-9a Pages preview | نجحت محاولة Pages الوحيدة على https://22f0fade.mcp-nexora-ai-model3d.pages.dev والـalias https://preview.mcp-nexora-ai-model3d.pages.dev؛ HTTP health/preview/alias أعاد 200. لم يُختبر Chromium أو MCP حيًا على الإنتاج.
+
+2026-12-15 | fd604e4 | وثّقت نتيجة نشر U في PROGRESS.md وWORK_LOG.txt وDECISIONS.md وSECURITY_NOTES.md؛ Worker وPages preview والـalias أعادت HTTP 200.
+2026-12-15 | stage-9b V image analysis | أضفت محلل RGBA حتميًا للقناع والحدود والمركز والنقاط القصوى ونسبة الأبعاد وعروض القطاعات وcontour DP ولوحة 5 ألوان وشبكة 10% اختيارية، مع اختبارات دائرة ومستطيل ومزهرية.
+2026-12-15 | stage-9b V reference storage | رفعت قاعدة IndexedDB إلى v5، ونقلت مرجع v4 إلى دور front، وأضفت حتى أربع صور متعددة الأدوار مع بقاء bytes محلية وحفظ metadata في المشهد.
+2026-12-15 | stage-9b V MCP/calibration | أضفت `analyze_reference` و`set_reference_frame` إلى MCP والجسر ومخططات Zod وget_environment والتوثيق؛ تشمل المعايرة وحدات المشهد والأرض والتمركز وتحذير اختلاف المقاييس.
+2026-12-15 | stage-9b V viewport/capture | أضفت طبقات الصور الشفافة وخياري overlay_reference وgrid لالتقاط الزوايا، وأصلحت انكماش viewport وقص قائمة الإجراءات عند فتح لوحة المرجع.
+2026-12-15 | stage-9b V tests | نجح typecheck وtypecheck:worker، وVitest ‏53/53، وWorker ‏18/18، وMCP SDK smoke ‏11 أداة على مساري المصادقة محليًا، وPlaywright ‏76/76 (56 تركيبة مقاس × لغة × ثيم)، وPWA ‏5/5. الاختبار `capture_views exports PNG and JPEG offscreen without moving the user camera; reference images persist and delete locally` نجح 1/1 مع نقر فعلي على القائمة.

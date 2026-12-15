@@ -31,6 +31,14 @@
     "title": "Compare to reference / مقارنة بالمرجع",
     "description": "Compare the active scene or object to the reference image stored in the open project. / قارن المشهد أو المجسم بصورة المرجع المحفوظة في المشروع المفتوح."
   },
+  "analyze_reference": {
+    "title": "Analyze reference / تحليل المرجع",
+    "description": "Analyze a locally stored reference image's silhouette, bounds, widths, contour, and dominant colors; optionally return a numbered 10% grid image. / حلّل silhouette صورة مرجعية محفوظة محليًا ومربع حدودها وعروضها ومحيطها وألوانها السائدة، مع صورة شبكة اختيارية مرقّمة كل 10%."
+  },
+  "set_reference_frame": {
+    "title": "Set reference frame / معايرة إطار المرجع",
+    "description": "Calibrate a stored reference image to scene height units and anchor it to the ground or center; returns scale consistency warnings. / عاير صورة مرجعية محفوظة بوحدات ارتفاع المشهد وثبّتها إلى الأرض أو المركز؛ يعيد تحذيرات اتساق المقياس."
+  },
   "import_glb": {
     "title": "Import GLB / استيراد GLB",
     "description": "Fetch an HTTPS GLB URL in the open browser, analyze it against the active project limits, store its asset locally, and add it through the active engine. / اجلب GLB عبر HTTPS في المتصفح المفتوح، وحلّله وفق حدود المشروع، واحفظ الأصل محليًا وأضفه عبر المحرك النشط."

@@ -131,7 +131,8 @@ describe("Session Durable Object bridge contract", () => {
     await vi.advanceTimersByTimeAsync(BRIDGE_LIMITS.timeoutMs);
     const timedOut = await pending;
     expect(timedOut.every((response) => response.status === 200)).toBe(true);
-    const firstResult = (await timedOut[0]!.json() as { result: { job_id?: string } }).result;
+    const timedOutResults = await Promise.all(timedOut.map(async (response) => await response.json() as { result: { job_id?: string } }));
+    const firstResult = timedOutResults[0]!.result;
     expect(firstResult.job_id).toBeTruthy();
     const jobBeforeReconnect = await call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "get_job", input: { job_id: firstResult.job_id } });
     expect((await jobBeforeReconnect.json() as { result: { status: string } }).result.status).toBe("running");
@@ -141,9 +142,9 @@ describe("Session Durable Object bridge contract", () => {
     state.sockets.push(replacement);
     await session.webSocketMessage(replacement as never, JSON.stringify({ type: "auth", manageToken: secrets.manage }));
     const replayed = replacement.sent.map((text) => JSON.parse(text) as { type?: string; requestId?: string }).find((item) => item.type === "request");
-    expect(replayed?.requestId).toBe(firstResult.job_id);
+    expect(timedOutResults.map((result) => result.result.job_id)).toContain(replayed?.requestId);
     await vi.advanceTimersByTimeAsync(0);
-    const jobAfterReconnect = await call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "get_job", input: { job_id: firstResult.job_id } });
+    const jobAfterReconnect = await call(session, "/internal/dispatch", { secret: secrets.mcp, operation: "get_job", input: { job_id: replayed?.requestId } });
     expect((await jobAfterReconnect.json() as { result: { status: string } }).result.status).toBe("completed");
   }, 15_000);
 

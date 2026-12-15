@@ -58,7 +58,7 @@ class SqliteState {
 
 const accessHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const projectId = "project-test";
-const initialScene: SceneStateData = { level: "weak", objects: [] };
+const initialScene: SceneStateData = { level: "weak", objects: [], referenceFrames: [], referenceImages: [] };
 
 async function hashProjectToken(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));

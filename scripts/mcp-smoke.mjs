@@ -49,7 +49,7 @@ try {
   await bearerClient.connect(bearerTransport);
   const bearerResult = await bearerClient.listTools();
   const names = result.tools.map((tool) => tool.name).sort();
-  const expected = ["capture_views", "compare_to_reference", "execute_commands", "get_environment", "get_job", "get_scene", "import_glb", "redo", "undo"].sort();
+  const expected = ["analyze_reference", "capture_views", "compare_to_reference", "execute_commands", "get_environment", "get_job", "get_scene", "import_glb", "redo", "set_reference_frame", "undo"].sort();
   const bearerNames = bearerResult.tools.map((tool) => tool.name).sort();
   if (JSON.stringify(names) !== JSON.stringify(expected) || JSON.stringify(bearerNames) !== JSON.stringify(expected)) throw new Error("MCP tools/list did not return the expected contract on both authentication routes.");
   const command = await client.callTool({ name: "execute_commands", arguments: { commands: [{ command: "add_primitive", primitive: "cube", id: "smoke-cube" }] } });

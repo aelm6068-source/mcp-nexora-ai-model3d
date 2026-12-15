@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import * as z from "zod";
 import { BRIDGE_LIMITS } from "../../../src/ai-bridge-protocol";
-import { batchCommandSchema, executeCommandsInputSchema, mcpCaptureViewsSchema, mcpCompareToReferenceSchema, mcpImportGlbSchema } from "../../../src/engine/schemas";
+import { batchCommandSchema, executeCommandsInputSchema, mcpAnalyzeReferenceSchema, mcpCaptureViewsSchema, mcpCompareToReferenceSchema, mcpImportGlbSchema, mcpSetReferenceFrameSchema } from "../../../src/engine/schemas";
 import toolManifest from "./tool-manifest.json";
 import { sha256Hex, type BridgeError } from "./session";
 
@@ -158,6 +158,14 @@ function registerMcpTools(server: McpServer, stub: DurableStub, secret: string):
     const text = { ...value, differenceDataUrl: undefined };
     return { content: [{ type: "text", text: JSON.stringify(text) }, ...(image ? [image] : [])] };
   });
+  register("analyze_reference", mcpAnalyzeReferenceSchema, "analyze_reference", (result) => {
+    if (!result || typeof result !== "object") return toolText(result, secret);
+    const value = result as Record<string, unknown>;
+    const image = imageContent(value.gridImageDataUrl, "image/jpeg");
+    const text = { ...value, gridImageDataUrl: undefined };
+    return { content: [{ type: "text", text: JSON.stringify(text, (_key, item: unknown) => typeof item === "string" ? item.replace(secret, "[redacted]").replace(/[\u0000-\u001f\u007f-\u009f]/g, " ") : item) }, ...(image ? [image] : [])] };
+  });
+  register("set_reference_frame", mcpSetReferenceFrameSchema, "set_reference_frame");
   register("import_glb", mcpImportGlbSchema, "import_glb");
 }
 
@@ -178,6 +186,8 @@ async function mcpResponse(request: Request, env: Env, id: string, pathSecret?: 
     executeCommands: z.toJSONSchema(executeCommandsInputSchema),
     captureViews: z.toJSONSchema(mcpCaptureViewsSchema),
     compareToReference: z.toJSONSchema(mcpCompareToReferenceSchema),
+    analyzeReference: z.toJSONSchema(mcpAnalyzeReferenceSchema),
+    setReferenceFrame: z.toJSONSchema(mcpSetReferenceFrameSchema),
     importGlb: z.toJSONSchema(mcpImportGlbSchema),
     tools: toolManifest,
   };

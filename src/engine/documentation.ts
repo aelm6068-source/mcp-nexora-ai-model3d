@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { addPrimitiveSchema, batchCommandSchema, captureViewsSchema, compareToReferenceSchema, deleteSchema, duplicateSchema, exportSchema, importGlbSchema, renameSchema, setMaterialSchema, setTransformSchema } from "./schemas";
+import { addPrimitiveSchema, batchCommandSchema, captureViewsSchema, compareToReferenceSchema, deleteSchema, duplicateSchema, exportSchema, importGlbSchema, mcpAnalyzeReferenceSchema, mcpSetReferenceFrameSchema, renameSchema, setMaterialSchema, setReferenceFrameSchema, setReferenceImageSchema, setTransformSchema } from "./schemas";
 import type { ExecutionMode } from "./engine";
 
 interface CommandDefinition {
@@ -54,9 +54,21 @@ const definitions: readonly CommandDefinition[] = [
   },
   {
     name: "capture_views",
-    description: { ar: "التقاط زوايا أمامية وخلفية وجانبية وعلوية وثلاثية الأرباع لمجسم أو للمشهد، ضمن حد الصورة للمستوى؛ يعيد صور data URL وبيانات الكاميرا دائمًا، مع contact sheet اختيارية، دون تغيير كاميرا العرض.", en: "Capture front, back, side, top, and three-quarter views of one object or the scene within the level image limit; return image data URLs with camera metadata for every view, optionally include a contact sheet, and leave the viewer camera unchanged." },
+    description: { ar: "التقاط زوايا أمامية وخلفية وجانبية وعلوية وثلاثية الأرباع لمجسم أو للمشهد، مع بيانات الكاميرا دائمًا وخيار إظهار المرجع والشبكة، ودون تغيير كاميرا العرض.", en: "Capture front, back, side, top, and three-quarter views of one object or the scene, returning camera metadata for every view and optionally overlaying the reference and grid without changing the viewer camera." },
     schema: captureViewsSchema,
-    example: { command: "capture_views", object_id: "main-cube", views: ["front", "back", "three_quarter"], width: 512, height: 512, format: "png", contact_sheet: true },
+    example: { command: "capture_views", object_id: "main-cube", views: ["front", "back", "three_quarter"], width: 512, height: 512, format: "png", contact_sheet: true, overlay_reference: true, grid: false },
+  },
+  {
+    name: "set_reference_frame",
+    description: { ar: "حفظ أو استبدال metadata لإطار مرجعي بصري لزاوية واحدة؛ لا يخزن بيانات الصورة الثنائية، ولا يقبل التكرار ويتسع لأربعة أدوار كحد أقصى.", en: "Store or replace metadata for one visual reference frame; no image bytes are stored, views are unique, and at most four roles are retained." },
+    schema: setReferenceFrameSchema,
+    example: { command: "set_reference_frame", view: "front", image_width_px: 1024, image_height_px: 768, height_m: 1.8, anchor: "bottom", tolerance: 0.15 },
+  },
+  {
+    name: "set_reference_image",
+    description: { ar: "تسجيل metadata لصورة مرجعية محفوظة محليًا أو حذفها عبر remove؛ تبقى bytes/blob في IndexedDB ولا تدخل في المشهد.", en: "Record metadata for a locally stored reference image or remove it; image bytes/blobs remain in IndexedDB and never enter the scene state." },
+    schema: setReferenceImageSchema,
+    example: { command: "set_reference_image", view: "front", file_name: "front.png", width: 1024, height: 768, saved_at: "2026-12-15T00:00:00.000Z" },
   },
   {
     name: "compare_to_reference",
@@ -94,6 +106,25 @@ export function getCommandDocumentation(): GeneratedCommandDocumentation[] {
   }));
 }
 
+export interface GeneratedToolDocumentation extends GeneratedCommandDocumentation {}
+
+export function getToolDocumentation(): GeneratedToolDocumentation[] {
+  return [
+    {
+      name: "set_reference_frame",
+      description: { ar: "تسجيل metadata لإطار مرجعي دون image bytes؛ يملأ العميل أبعاد الصورة قبل إرسال أمر المحرك.", en: "Register reference-frame metadata without image bytes; the client supplies image dimensions before sending the engine command." },
+      schema: z.toJSONSchema(mcpSetReferenceFrameSchema, { target: "draft-2020-12" }) as Record<string, unknown>,
+      example: { view: "front", height_m: 1.8, anchor: "bottom", tolerance: 0.15 },
+    },
+    {
+      name: "analyze_reference",
+      description: { ar: "تحليل صورة المرجع للزاوية المحددة مع عدد مقاطع أفقي ورأسي محدود، وإرجاع شبكة اختيارية؛ لا يرفع image bytes إلى حالة المشهد.", en: "Analyze the reference for a selected view with bounded horizontal and vertical segments, optionally returning a grid; image bytes are not persisted in scene state." },
+      schema: z.toJSONSchema(mcpAnalyzeReferenceSchema, { target: "draft-2020-12" }) as Record<string, unknown>,
+      example: { view: "front", horizontal_segments: 16, vertical_segments: 16, include_grid: true },
+    },
+  ];
+}
+
 export interface EnvironmentFunctionDocumentation {
   name: "get_environment";
   signature: string;
@@ -106,6 +137,6 @@ export function getEnvironmentFunctionDocumentation(): EnvironmentFunctionDocume
     name: "get_environment",
     signature: "get_environment(engineOrScene, mode = \"local\")",
     modes: ["local", "guest", "mcp"],
-    returns: ["level", "limits", "counters", "availableCommands", "exportCapabilities", "mode"],
+    returns: ["level", "limits", "counters", "availableCommands", "availableTools", "exportCapabilities", "mode"],
   };
 }

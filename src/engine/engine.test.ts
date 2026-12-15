@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CommandEngine, get_environment, validateImageSize } from "./engine";
 import { checkGlbFileSize, checkObjectTriangleBudget, checkSceneTriangleBudget, LEVEL_LIMITS, PRIMITIVE_TRIANGLES } from "./limits";
-import { getCommandDocumentation } from "./documentation";
-import { captureViewsSchema, compareToReferenceSchema } from "./schemas";
+import { getCommandDocumentation, getToolDocumentation } from "./documentation";
+import { captureViewsSchema, compareToReferenceSchema, mcpAnalyzeReferenceSchema, mcpCaptureViewsSchema, mcpSetReferenceFrameSchema, sceneStateSchema } from "./schemas";
 
 function fixedIds(): () => string {
   let next = 1;
@@ -192,7 +192,7 @@ describe("CommandEngine", () => {
 
   it("generates strict JSON Schema directly from the validated command schemas", () => {
     const docs = getCommandDocumentation();
-    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "import_glb", "capture_views", "compare_to_reference", "export", "batch"]);
+    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "import_glb", "capture_views", "set_reference_frame", "set_reference_image", "compare_to_reference", "export", "batch"]);
     const addSchema = docs[0]?.schema;
     expect(addSchema?.type).toBe("object");
     expect(addSchema?.additionalProperties).toBe(false);
@@ -261,5 +261,34 @@ describe("CommandEngine", () => {
     expect(rejected.ok).toBe(false);
     if (!rejected.ok) expect(rejected.error.message).toContain("8,388,609 bytes; 8,388,608 allowed");
     expect(engine.getScene().objects).toHaveLength(0);
+  });
+  it("normalizes legacy scenes and persists reference metadata with atomic undo/redo", () => {
+    const engine = CommandEngine.fromState({ level: "weak", objects: [] }, { idFactory: fixedIds() });
+    expect(engine.getScene()).toMatchObject({ referenceFrames: [], referenceImages: [] });
+    const frame = { command: "set_reference_frame", view: "front", image_width_px: 1024, image_height_px: 768, height_m: 1.8, anchor: "bottom", tolerance: 0.15 } as const;
+    expect(engine.execute(frame).scene.referenceFrames).toEqual([{ view: "front", image_width_px: 1024, image_height_px: 768, height_m: 1.8, anchor: "bottom", tolerance: 0.15 }]);
+    expect(engine.execute({ ...frame, height_m: 2, tolerance: 0.2 }).scene.referenceFrames[0]).toMatchObject({ height_m: 2, tolerance: 0.2 });
+    expect(engine.execute({ command: "set_reference_image", view: "front", file_name: "front.png", width: 1024, height: 768, saved_at: "2026-12-15T00:00:00.000Z" }).ok).toBe(true);
+    expect(engine.undo().scene.referenceImages).toEqual([]);
+    expect(engine.redo().scene.referenceImages[0]).toMatchObject({ file_name: "front.png" });
+    expect(engine.undo().scene.referenceImages).toEqual([]);
+    expect(engine.undo().scene.referenceFrames[0]).toMatchObject({ height_m: 1.8, tolerance: 0.15 });
+    expect(engine.redo().scene.referenceFrames[0]).toMatchObject({ height_m: 2, tolerance: 0.2 });
+    for (const view of ["back", "left", "right"] as const) expect(engine.execute({ ...frame, view }).ok).toBe(true);
+    expect(engine.execute({ ...frame, view: "top" }).ok).toBe(false);
+    expect(engine.execute({ ...frame, view: "back", tolerance: 0.001 }).ok).toBe(false);
+    expect(sceneStateSchema.parse({ level: "weak", objects: [] }).referenceFrames).toEqual([]);
+  });
+  it("validates Phase V MCP schemas, capture flags, environment tools, and generated bilingual docs", () => {
+    expect(captureViewsSchema.parse({ command: "capture_views" })).toMatchObject({ overlay_reference: false, grid: false });
+    expect(mcpCaptureViewsSchema.parse({}).overlay_reference).toBe(false);
+    expect(mcpSetReferenceFrameSchema.parse({ view: "front", height_m: 1.8, anchor: "center" })).toMatchObject({ tolerance: 0.15 });
+    expect(mcpAnalyzeReferenceSchema.parse({ view: "front" })).toMatchObject({ horizontal_segments: 16, vertical_segments: 16, include_grid: false });
+    expect(mcpAnalyzeReferenceSchema.safeParse({ view: "front", horizontal_segments: 65 }).success).toBe(false);
+    const engine = new CommandEngine();
+    expect(engine.getEnvironment().availableCommands).toContain("set_reference_frame");
+    expect(engine.getEnvironment().availableTools).toEqual(["analyze_reference", "set_reference_frame"]);
+    expect(getToolDocumentation().map((tool) => tool.name)).toEqual(["set_reference_frame", "analyze_reference"]);
+    expect(getToolDocumentation().every((tool) => Boolean(tool.description.ar && tool.description.en && tool.example))).toBe(true);
   });
 });

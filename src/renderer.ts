@@ -6,7 +6,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/addons/shaders/FXAAShader.js";
 import type { PrimitiveType } from "./engine/limits";
-import type { DesignViewportBridge } from "./design-bridge";
+import type { DesignReferenceFrame, DesignReferenceImage, DesignViewportBridge } from "./design-bridge";
 import type { CaptureViewAngle, CaptureViewsCommand, CompareToReferenceCommand, Transform } from "./engine/schemas";
 import { alphaPixelsToSilhouette, compareSilhouettes, extractReferenceSilhouette } from "./engine/reference-comparison";
 import { parseGlbBlob } from "./glb-import";
@@ -92,6 +92,24 @@ function vectorTuple(value: THREE.Vector3): [number, number, number] {
   return [value.x, value.y, value.z];
 }
 
+function referenceFrameKey(frame: DesignReferenceFrame): string {
+  return `${frame.view}:${frame.image_width_px}:${frame.image_height_px}:${frame.height_m}:${frame.anchor}:${frame.tolerance}`;
+}
+
+function referencePlaneTransform(frame: DesignReferenceFrame): { width: number; height: number; position: THREE.Vector3; rotation: THREE.Euler } {
+  const height = frame.height_m;
+  const width = height * (frame.image_width_px / Math.max(1, frame.image_height_px));
+  const y = frame.anchor === "bottom" ? height / 2 : 0;
+  switch (frame.view) {
+    case "back": return { width, height, position: new THREE.Vector3(0, y, 0), rotation: new THREE.Euler(0, Math.PI, 0) };
+    case "left": return { width, height, position: new THREE.Vector3(0, y, 0), rotation: new THREE.Euler(0, -Math.PI / 2, 0) };
+    case "right": return { width, height, position: new THREE.Vector3(0, y, 0), rotation: new THREE.Euler(0, Math.PI / 2, 0) };
+    case "top": return { width, height, position: new THREE.Vector3(0, 0.005, 0), rotation: new THREE.Euler(-Math.PI / 2, 0, 0) };
+    case "front":
+    case "three_quarter": return { width, height, position: new THREE.Vector3(0, y, 0), rotation: new THREE.Euler(0, 0, 0) };
+  }
+}
+
 function flipPixelRows(pixels: Uint8Array, width: number, height: number): void {
   const rowBytes = width * 4;
   const temporary = new Uint8Array(rowBytes);
@@ -157,6 +175,9 @@ class DesignViewport {
   private fxaaPass: ShaderPass | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private readonly meshes = new Map<string, THREE.Object3D>();
+  private readonly referenceLayers = new Map<CaptureViewAngle, { image: DesignReferenceImage; frame: DesignReferenceFrame; object: THREE.Mesh; objectUrl: string; token: number }>();
+  private readonly referenceTextureLoads = new Map<CaptureViewAngle, Promise<void>>();
+  private referenceLoadToken = 0;
   private readonly pendingAssetLoads = new Map<string, string>();
   private bridge: DesignViewportBridge | null = null;
   private renderScheduled = false;
@@ -282,6 +303,7 @@ class DesignViewport {
     }
     for (const mesh of this.meshes.values()) this.disposeObject(mesh);
     this.meshes.clear();
+    this.disposeReferenceLayers();
     this.pendingAssetLoads.clear();
     this.composer?.dispose();
     this.composer = null;
@@ -390,6 +412,7 @@ class DesignViewport {
     const views: CapturedView[] = [];
     this.captureInProgress = true;
     this.renderAfterCapture = false;
+    let captureGrid: THREE.GridHelper | null = null;
 
     try {
       renderer.autoClear = true;
@@ -397,6 +420,7 @@ class DesignViewport {
       renderer.setViewport(0, 0, request.width, request.height);
       renderer.setScissorTest(false);
       renderer.setClearColor(background, 1);
+      captureGrid = request.grid ? this.createCaptureGrid(bounds) : null;
       for (const view of request.views) {
         const direction = directionByView[view];
         const camera = new THREE.PerspectiveCamera(fov, aspect, near, far);
@@ -407,7 +431,17 @@ class DesignViewport {
         renderer.setRenderTarget(target);
         renderer.setViewport(0, 0, request.width, request.height);
         renderer.clear(true, true, true);
+        const reference = request.overlay_reference && this.bridge?.referenceVisible !== false
+          ? await this.ensureReferenceLayer(view)
+          : null;
+        if (reference) {
+          reference.userData["captureDecoration"] = true;
+          captureScene.add(reference);
+        }
+        if (captureGrid) captureScene.add(captureGrid);
         renderer.render(captureScene, camera);
+        if (reference) captureScene.remove(reference);
+        if (captureGrid) captureScene.remove(captureGrid);
         const pixels = new Uint8Array(request.width * request.height * 4);
         await renderer.readRenderTargetPixelsAsync(target, 0, 0, request.width, request.height, pixels);
         flipPixelRows(pixels, request.width, request.height);
@@ -449,6 +483,11 @@ class DesignViewport {
           renderer.autoClear = previousAutoClear;
         }
       } finally {
+        if (captureGrid) {
+          captureGrid.geometry.dispose();
+          const materials = Array.isArray(captureGrid.material) ? captureGrid.material : [captureGrid.material];
+          materials.forEach((material) => material.dispose());
+        }
         captureScene.clear();
         target.dispose();
         this.captureInProgress = false;
@@ -796,6 +835,101 @@ class DesignViewport {
       }
     }
     if (bridge.selectedId && bridge.hiddenIds.has(bridge.selectedId)) bridge.onSelect(null);
+    this.syncReferenceLayers();
+  }
+
+  private syncReferenceLayers(): void {
+    const scene = this.scene;
+    const bridge = this.bridge;
+    if (!scene || !bridge) return;
+    const frameByView = new Map((bridge.referenceFrames ?? []).map((frame) => [frame.view, frame]));
+    const wanted = new Set<CaptureViewAngle>();
+    for (const image of bridge.referenceImages ?? []) {
+      const frame = frameByView.get(image.view);
+      if (!frame) continue;
+      wanted.add(image.view);
+      const existing = this.referenceLayers.get(image.view);
+      if (existing && existing.image.blob === image.blob && referenceFrameKey(existing.frame) === referenceFrameKey(frame)) {
+        existing.object.visible = bridge.referenceVisible !== false;
+        (existing.object.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0, bridge.referenceOpacity ?? 0.5));
+        continue;
+      }
+      if (existing) this.removeReferenceLayer(image.view);
+      const transform = referencePlaneTransform(frame);
+      const geometry = new THREE.PlaneGeometry(transform.width, transform.height);
+      const material = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: Math.min(1, Math.max(0, bridge.referenceOpacity ?? 0.5)), depthTest: false, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+      const object = new THREE.Mesh(geometry, material);
+      object.name = `Reference ${image.view}`;
+      object.userData["referenceView"] = image.view;
+      object.position.copy(transform.position);
+      object.rotation.copy(transform.rotation);
+      object.visible = bridge.referenceVisible !== false;
+      scene.add(object);
+      const objectUrl = URL.createObjectURL(image.blob);
+      const token = ++this.referenceLoadToken;
+      this.referenceLayers.set(image.view, { image, frame, object, objectUrl, token });
+      if (object.visible) this.loadReferenceTexture(image.view, objectUrl, material, token);
+    }
+    for (const view of this.referenceLayers.keys()) if (!wanted.has(view)) this.removeReferenceLayer(view);
+  }
+
+  private removeReferenceLayer(view: CaptureViewAngle): void {
+    const layer = this.referenceLayers.get(view);
+    if (!layer) return;
+    layer.object.parent?.remove(layer.object);
+    layer.object.geometry.dispose();
+    const material = layer.object.material as THREE.MeshBasicMaterial;
+    material.map?.dispose();
+    material.dispose();
+    URL.revokeObjectURL(layer.objectUrl);
+    this.referenceTextureLoads.delete(view);
+    this.referenceLayers.delete(view);
+  }
+
+  private disposeReferenceLayers(): void {
+    for (const view of Array.from(this.referenceLayers.keys())) this.removeReferenceLayer(view);
+    this.referenceLoadToken += 1;
+  }
+
+  private loadReferenceTexture(view: CaptureViewAngle, objectUrl: string, material: THREE.MeshBasicMaterial, token: number): Promise<void> {
+    const promise = new Promise<void>((resolve, reject) => {
+      new THREE.TextureLoader().load(objectUrl, (texture) => {
+        const current = this.referenceLayers.get(view);
+        if (!current || current.token !== token) { texture.dispose(); resolve(); return; }
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.generateMipmaps = false;
+        texture.minFilter = THREE.LinearFilter;
+        material.map = texture;
+        material.needsUpdate = true;
+        resolve();
+      }, undefined, reject);
+    });
+    this.referenceTextureLoads.set(view, promise);
+    void promise.catch(() => {
+      if (this.referenceLayers.get(view)?.token === token) this.removeReferenceLayer(view);
+    });
+    return promise;
+  }
+
+  private async ensureReferenceLayer(view: CaptureViewAngle): Promise<THREE.Mesh | null> {
+    const layer = this.referenceLayers.get(view);
+    if (!layer || !layer.object.visible) return null;
+    await this.referenceTextureLoads.get(view);
+    const current = this.referenceLayers.get(view);
+    if (!current || !current.object.visible || !(current.object.material as THREE.MeshBasicMaterial).map) return null;
+    const object = current.object.clone();
+    object.userData["captureDecoration"] = true;
+    return object;
+  }
+
+  private createCaptureGrid(bounds: THREE.Box3): THREE.GridHelper {
+    const size = Math.max(1, Math.max(bounds.getSize(new THREE.Vector3()).x, bounds.getSize(new THREE.Vector3()).z) * 1.5);
+    const grid = new THREE.GridHelper(size, Math.max(2, Math.ceil(size * 4)), 0x8992a3, 0xaeb4c0);
+    grid.position.y = 0;
+    grid.userData["captureDecoration"] = true;
+    const materials = Array.isArray(grid.material) ? grid.material : [grid.material];
+    for (const material of materials) { material.transparent = true; material.opacity = 0.52; material.depthWrite = false; }
+    return grid;
   }
 
   private syncSelectionAndTool(): void {

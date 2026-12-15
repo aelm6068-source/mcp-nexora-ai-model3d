@@ -306,7 +306,7 @@ export class Session {
     const record = await this.record();
     if (!record || record.revoked || typeof body.secret !== "string" || !constantTimeStringEqual(await sha256Hex(body.secret), record.secretHash)) throw new BridgeError("UNAUTHORIZED", "MCP secret is invalid.");
     if (Date.now() >= record.expiresAt) throw new BridgeError("EXPIRED", "MCP session expired. Renew it in the open Nexora app.");
-    if (typeof body.operation !== "string" || !["get_environment", "execute_commands", "get_scene", "undo", "redo", "capture_views", "compare_to_reference", "import_glb", "get_job"].includes(body.operation)) throw new BridgeError("INVALID_REQUEST", "Unknown browser operation.");
+    if (typeof body.operation !== "string" || !["get_environment", "execute_commands", "get_scene", "undo", "redo", "capture_views", "compare_to_reference", "analyze_reference", "set_reference_frame", "import_glb", "get_job"].includes(body.operation)) throw new BridgeError("INVALID_REQUEST", "Unknown browser operation.");
     if (body.operation === "get_job") {
       const jobId = (body.input as { job_id?: unknown } | undefined)?.job_id;
       if (typeof jobId !== "string" || !/^[0-9a-f-]{36}$/i.test(jobId)) throw new BridgeError("INVALID_REQUEST", "get_job requires a valid job_id.");

@@ -37,7 +37,7 @@ async function runConsoleCommand(page: Page, input: unknown): Promise<void> {
 async function readStoredDesign(page: Page, projectId: string): Promise<{
   id: string;
   project: { name: string; level: string };
-  scene: { level: string; objects: Array<{ id: string; name: string; transform: { position: number[] }; material: { roughness: number } }> };
+  scene: { level: string; objects: Array<{ id: string; name: string; transform: { position: number[] }; material: { roughness: number } }>; referenceImages?: Array<{ view: string; file_name: string; width: number; height: number; saved_at: string }> };
   hiddenIds: string[];
 } | null> {
   return page.evaluate((id) => new Promise((resolve) => {
@@ -211,6 +211,64 @@ async function readStoredReference(page: Page, projectId: string): Promise<{ fil
     };
   }), projectId);
 }
+
+async function readStoredReferenceImages(page: Page, projectId: string): Promise<Array<{ view: string; fileName: string; width: number; height: number }>> {
+  return page.evaluate((id) => new Promise((resolve) => {
+    const opening = indexedDB.open("nexora-designs");
+    opening.onerror = () => resolve([]);
+    opening.onsuccess = () => {
+      const database = opening.result;
+      if (!database.objectStoreNames.contains("reference_images")) { database.close(); resolve([]); return; }
+      const request = database.transaction("reference_images", "readonly").objectStore("reference_images").index("projectId").getAll(id);
+      request.onsuccess = () => {
+        resolve((request.result as Array<{ view: string; fileName: string; width: number; height: number }>).map(({ view, fileName, width, height }) => ({ view, fileName, width, height })));
+        database.close();
+      };
+      request.onerror = () => { database.close(); resolve([]); };
+    };
+  }), projectId);
+}
+
+test("IndexedDB v4 front reference migrates into the role-keyed v5 store", async ({ browser }) => {
+  const context = await browser.newContext(browserOptions);
+  const page = await context.newPage();
+  const project = { id: "reference-v4-migration", name: "Legacy reference migration", level: "weak", createdAt: "2026-12-14T00:00:00.000Z", updatedAt: "2026-12-14T00:00:00.000Z" };
+  const imageBase64 = makePixelPng().toString("base64");
+  await context.addInitScript(({ seededProject, base64 }) => {
+    localStorage.setItem("nexora-locale", "en");
+    localStorage.setItem("nexora-projects", JSON.stringify([seededProject]));
+    const opening = indexedDB.open("nexora-designs", 4);
+    opening.onupgradeneeded = () => {
+      const database = opening.result;
+      database.createObjectStore("projects", { keyPath: "id" });
+      database.createObjectStore("assets", { keyPath: ["projectId", "assetId"] }).createIndex("projectId", "projectId", { unique: false });
+      database.createObjectStore("references", { keyPath: "projectId" });
+    };
+    opening.onsuccess = () => {
+      const database = opening.result;
+      const transaction = database.transaction(["projects", "references"], "readwrite");
+      transaction.objectStore("projects").put({ id: seededProject.id, schemaVersion: 1, project: seededProject, scene: { level: "weak", objects: [] }, hiddenIds: [], savedAt: seededProject.updatedAt });
+      const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+      transaction.objectStore("references").put({ projectId: seededProject.id, fileName: "legacy-front.png", width: 1, height: 1, blob: new Blob([bytes], { type: "image/png" }), savedAt: seededProject.updatedAt });
+      transaction.oncomplete = () => database.close();
+    };
+  }, { seededProject: project, base64: imageBase64 });
+  try {
+    await page.goto(`/#/design/${project.id}`);
+    await expect(page.locator(".screen-design")).toBeVisible();
+    await expect(page.locator(".reference-overlay img")).toBeVisible();
+    await expect.poll(async () => readStoredReference(page, project.id)).toEqual({ fileName: "legacy-front.png", width: 1, height: 1, type: "image/png" });
+    await expect.poll(async () => readStoredReferenceImages(page, project.id)).toEqual([{ view: "front", fileName: "legacy-front.png", width: 1, height: 1 }]);
+    const version = await page.evaluate(() => new Promise<number>((resolve, reject) => {
+      const request = indexedDB.open("nexora-designs");
+      request.onsuccess = () => { const database = request.result; const value = database.version; database.close(); resolve(value); };
+      request.onerror = () => reject(request.error);
+    }));
+    expect(version).toBe(5);
+  } finally {
+    await context.close();
+  }
+});
 
 test("editor selection, properties, rename, hide, delete/undo, IndexedDB restore and GLB export", async ({ browser }) => {
   const context = await browser.newContext(browserOptions);
@@ -451,6 +509,18 @@ test("capture_views exports PNG and JPEG offscreen without moving the user camer
     await page.locator("#reference-file").setInputFiles({ name: "test-reference.png", mimeType: "image/png", buffer: referencePng });
     await expect(page.locator(".reference-overlay img")).toBeVisible();
     await expect.poll(async () => readStoredReference(page, projectId)).toEqual({ fileName: "test-reference.png", width: 1, height: 1, type: "image/png" });
+    for (const [index, view] of ["left", "right", "top"].entries()) {
+      await page.locator("#reference-view").selectOption(view);
+      await page.locator("#reference-file").setInputFiles({ name: `${view}-reference.png`, mimeType: "image/png", buffer: referencePng });
+      await expect.poll(async () => (await readStoredReferenceImages(page, projectId)).length).toBe(index + 2);
+    }
+    expect(await readStoredReferenceImages(page, projectId)).toHaveLength(4);
+    expect((await readStoredDesign(page, projectId))?.scene.referenceImages).toHaveLength(4);
+    await page.locator("#reference-view").selectOption("back");
+    await page.locator("#reference-file").setInputFiles({ name: "fifth-reference.png", mimeType: "image/png", buffer: referencePng });
+    await expect(page.locator(".reference-status")).toContainText("up to four reference images");
+    await expect.poll(async () => (await readStoredReferenceImages(page, projectId)).length).toBe(4);
+    await page.locator("#reference-view").selectOption("front");
     await page.locator("#reference-opacity").evaluate((element) => {
       const slider = element as HTMLInputElement;
       slider.value = "0.3";
@@ -469,15 +539,28 @@ test("capture_views exports PNG and JPEG offscreen without moving the user camer
     const canvas = page.locator(".viewport-host canvas");
     const cameraPositionBefore = await canvas.getAttribute("data-camera-position");
     const cameraTargetBefore = await canvas.getAttribute("data-camera-target");
-    await page.locator('.inspector-content [data-action="select-object"][data-object-id="capture-cube"]').click();
+    await openCommandConsole(page);
+    await runConsoleCommand(page, {
+      command: "set_reference_frame",
+      view: "front",
+      image_width_px: 1,
+      image_height_px: 1,
+      height_m: 1,
+      anchor: "bottom",
+      tolerance: 0.15,
+    });
+    await expect(page.locator(".command-console-feedback")).toContainText("Command completed");
+    await page.locator('[data-action="close-command-console"]').click();
 
     await page.locator("#capture-width").fill("256");
     await page.locator("#capture-height").fill("256");
-    await page.locator("#capture-target").selectOption("selected");
     await page.locator("#capture-contact-sheet").check();
+    await page.locator("#capture-overlay-reference").check();
+    await page.locator("#capture-grid").check();
     await page.locator('[data-action="capture-views"]').click();
     await expect(page.locator(".capture-view-card")).toHaveCount(6, { timeout: 30_000 });
     await expect(page.locator(".capture-contact-sheet img")).toBeVisible();
+    await expect(page.locator(".capture-status")).not.toContainText("failed");
     const pngResults = await page.locator(".capture-view-card img").evaluateAll((images) => images.map((image) => ({
       src: (image as HTMLImageElement).src,
       width: (image as HTMLImageElement).naturalWidth,
@@ -504,7 +587,7 @@ test("capture_views exports PNG and JPEG offscreen without moving the user camer
     expect(jsonPath).not.toBeNull();
     const capturedJson = JSON.parse(await readFile(jsonPath!, "utf8")) as { format: string; target: { scope: string; object_id?: string }; views: Array<{ view: string; dataUrl: string; camera: { position: number[] } }> };
     expect(capturedJson.format).toBe("png");
-    expect(capturedJson.target).toMatchObject({ scope: "object", object_id: "capture-cube" });
+    expect(capturedJson.target).toMatchObject({ scope: "scene" });
     expect(capturedJson.views).toHaveLength(6);
     expect(capturedJson.views[0]?.dataUrl).toMatch(/^data:image\/png;base64,/);
     expect(capturedJson.views[0]?.camera.position).toHaveLength(3);
@@ -513,6 +596,8 @@ test("capture_views exports PNG and JPEG offscreen without moving the user camer
       await page.locator(`[data-capture-view="${angle}"]`).uncheck();
     }
     await page.locator("#capture-contact-sheet").uncheck();
+    await page.locator("#capture-overlay-reference").uncheck();
+    await page.locator("#capture-grid").uncheck();
     await page.locator("#capture-format").selectOption("jpeg");
     await page.locator('[data-action="capture-views"]').click();
     await expect(page.locator(".capture-view-card")).toHaveCount(1, { timeout: 30_000 });
@@ -524,9 +609,13 @@ test("capture_views exports PNG and JPEG offscreen without moving the user camer
     expect(savedDesign?.scene.objects.map((object) => object.id)).toEqual(["capture-cube"]);
 
     await page.locator('[data-action="remove-reference"]').click();
-    await expect(page.locator(".reference-overlay")).toHaveCount(0);
+    await expect(page.locator(".reference-overlay img")).toBeVisible();
+    await expect(page.locator("#reference-view")).toHaveValue("left");
     await expect.poll(async () => readStoredReference(page, projectId)).toBeNull();
+    await expect.poll(async () => readStoredReferenceImages(page, projectId)).toHaveLength(3);
+    await expect.poll(async () => (await readStoredDesign(page, projectId))?.scene.referenceImages?.map((image) => image.view)).toEqual(["left", "right", "top"]);
     await openSecondaryAction(page, "open-reference-panel");
+    await page.locator("#reference-view").selectOption("front");
     await page.locator("#reference-file").setInputFiles({ name: "keep-until-project-delete.png", mimeType: "image/png", buffer: makePixelPng() });
     await expect(page.locator(".reference-overlay img")).toBeVisible();
     await expect.poll(async () => readStoredReference(page, projectId)).toMatchObject({ fileName: "keep-until-project-delete.png", width: 1, height: 1 });

@@ -1,5 +1,5 @@
 import { checkGlbFileSize, checkImageDimensions, checkObjectTriangleBudget, checkSceneTriangleBudget, LEVEL_LIMITS, PRIMITIVE_TRIANGLES, type LimitFailure, type QualityLevel, type PrimitiveType, type SceneObjectType } from "./limits";
-import { commandSchema, sceneStateSchema, type Material, type SceneObjectData, type SceneStateData, type SingleCommand, type Transform } from "./schemas";
+import { commandSchema, sceneStateSchema, type Material, type ReferenceFrame, type ReferenceImage, type SceneObjectData, type SceneStateData, type SingleCommand, type Transform } from "./schemas";
 import { COMMAND_NAMES, formatValidationError } from "./validation";
 
 export type ExecutionMode = "local" | "guest" | "mcp";
@@ -34,6 +34,7 @@ export interface EnvironmentSnapshot {
     byPrimitive: Record<SceneObjectType, number>;
   };
   availableCommands: readonly string[];
+  availableTools: readonly string[];
   exportCapabilities: { local: readonly string[]; remote: readonly string[] };
 }
 
@@ -62,7 +63,9 @@ export interface EngineOptions {
 type HistoryChange =
   | { kind: "insert"; index: number; object: SceneObjectData }
   | { kind: "remove"; index: number; object: SceneObjectData }
-  | { kind: "replace"; index: number; before: SceneObjectData; after: SceneObjectData };
+  | { kind: "replace"; index: number; before: SceneObjectData; after: SceneObjectData }
+  | { kind: "referenceFrames"; before: ReferenceFrame[]; after: ReferenceFrame[] }
+  | { kind: "referenceImages"; before: ReferenceImage[]; after: ReferenceImage[] };
 
 const MAX_HISTORY_DEPTH = 100;
 const PRIMITIVE_NAMES: Readonly<Record<PrimitiveType, string>> = Object.freeze({
@@ -97,11 +100,11 @@ function cloneObject(object: SceneObjectData): SceneObjectData {
 }
 
 function cloneScene(scene: SceneStateData): SceneStateData {
-  return { level: scene.level, objects: scene.objects.map(cloneObject) };
+  return { level: scene.level, objects: scene.objects.map(cloneObject), referenceFrames: scene.referenceFrames.map((frame) => ({ ...frame })), referenceImages: scene.referenceImages.map((image) => ({ ...image })) };
 }
 
 function workingCopy(scene: SceneStateData): SceneStateData {
-  return { level: scene.level, objects: [...scene.objects] };
+  return { level: scene.level, objects: [...scene.objects], referenceFrames: [...scene.referenceFrames], referenceImages: [...scene.referenceImages] };
 }
 
 function objectTriangles(object: SceneObjectData): number {
@@ -149,7 +152,7 @@ export class CommandEngine {
   private readonly redoStack: HistoryChange[][] = [];
 
   constructor(level: QualityLevel = "weak", options: EngineOptions = {}) {
-    this.current = { level, objects: [] };
+    this.current = { level, objects: [], referenceFrames: [], referenceImages: [] };
     this.idFactory = options.idFactory ?? defaultIdFactory();
   }
 
@@ -333,6 +336,31 @@ export class CommandEngine {
         if (!imageCheck.ok) return { ok: false, error: limitError(imageCheck.failure) };
         return { ok: true, ...(command.object_id ? { objectId: command.object_id } : {}) };
       }
+      case "set_reference_frame": {
+        const before = scene.referenceFrames.map((frame) => ({ ...frame }));
+        const { command: _command, ...frameData } = command;
+        const frame: ReferenceFrame = frameData;
+        const index = scene.referenceFrames.findIndex((existing) => existing.view === frame.view);
+        if (index < 0 && scene.referenceFrames.length >= 4) return { ok: false, error: { code: "REFERENCE_FRAME_LIMIT", message: "At most four reference frames may be stored." } };
+        if (index >= 0) scene.referenceFrames[index] = frame;
+        else scene.referenceFrames.push(frame);
+        changes.push({ kind: "referenceFrames", before, after: scene.referenceFrames.map((item) => ({ ...item })) });
+        return { ok: true };
+      }
+      case "set_reference_image": {
+        const before = scene.referenceImages.map((image) => ({ ...image }));
+        const index = scene.referenceImages.findIndex((existing) => existing.view === command.view);
+        if (command.remove) {
+          if (index >= 0) scene.referenceImages.splice(index, 1);
+        } else {
+          if (index < 0 && scene.referenceImages.length >= 4) return { ok: false, error: { code: "REFERENCE_IMAGE_LIMIT", message: "At most four reference images may be stored." } };
+          const image: ReferenceImage = { view: command.view, file_name: command.file_name!, width: command.width!, height: command.height!, saved_at: command.saved_at! };
+          if (index >= 0) scene.referenceImages[index] = image;
+          else scene.referenceImages.push(image);
+        }
+        changes.push({ kind: "referenceImages", before, after: scene.referenceImages.map((item) => ({ ...item })) });
+        return { ok: true };
+      }
       case "compare_to_reference": {
         if (command.object_id && !scene.objects.some((object) => object.id === command.object_id)) {
           return { ok: false, error: this.missingObject(command.object_id) };
@@ -359,8 +387,12 @@ export class CommandEngine {
         if (index >= 0) scene.objects.splice(index, 1);
       } else if (change.kind === "remove") {
         scene.objects.splice(Math.min(change.index, scene.objects.length), 0, change.object);
-      } else {
+      } else if (change.kind === "replace") {
         scene.objects[change.index] = change.before;
+      } else if (change.kind === "referenceFrames") {
+        scene.referenceFrames = change.before.map((frame) => ({ ...frame }));
+      } else {
+        scene.referenceImages = change.before.map((image) => ({ ...image }));
       }
       return;
     }
@@ -369,8 +401,12 @@ export class CommandEngine {
     } else if (change.kind === "remove") {
       const index = scene.objects.findIndex((object) => object.id === change.object.id);
       if (index >= 0) scene.objects.splice(index, 1);
-    } else {
+    } else if (change.kind === "replace") {
       scene.objects[change.index] = change.after;
+    } else if (change.kind === "referenceFrames") {
+      scene.referenceFrames = change.after.map((frame) => ({ ...frame }));
+    } else {
+      scene.referenceImages = change.after.map((image) => ({ ...image }));
     }
   }
 
@@ -409,6 +445,7 @@ export function get_environment(source: CommandEngine | SceneStateData, mode: Ex
         byPrimitive: { ...summary.byPrimitive },
     },
     availableCommands: [...COMMAND_NAMES],
+    availableTools: ["analyze_reference", "set_reference_frame"],
     exportCapabilities: { local: [...LOCAL_EXPORT_FORMATS], remote: [...REMOTE_EXPORT_FORMATS] },
   };
 }

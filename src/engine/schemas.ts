@@ -50,11 +50,6 @@ export const importedObjectSchema = z.strictObject({
 
 export const sceneObjectSchema = z.discriminatedUnion("primitive", [primitiveObjectSchema, importedObjectSchema]);
 
-export const sceneStateSchema = z.strictObject({
-  level: qualityLevelSchema,
-  objects: z.array(sceneObjectSchema),
-});
-
 export const addPrimitiveSchema = z.strictObject({
   command: z.literal("add_primitive"),
   primitive: primitiveSchema,
@@ -121,6 +116,39 @@ export const importGlbSchema = z.strictObject({
 });
 
 export const captureViewAngles = ["front", "back", "left", "right", "top", "three_quarter"] as const;
+export const referenceFrameSchema = z.strictObject({
+  view: z.enum(captureViewAngles),
+  image_width_px: z.number().int().min(1).max(4_096),
+  image_height_px: z.number().int().min(1).max(4_096),
+  height_m: z.number().finite().positive().max(100),
+  anchor: z.enum(["bottom", "center"]),
+  tolerance: z.number().finite().min(0.01).max(0.5).default(0.15),
+});
+export const referenceImageSchema = z.strictObject({
+  view: z.enum(captureViewAngles),
+  file_name: z.string().min(1).max(255),
+  width: z.number().int().min(1).max(4_096),
+  height: z.number().int().min(1).max(4_096),
+  saved_at: z.string().min(1).max(100),
+});
+export const sceneStateSchema = z.strictObject({
+  level: qualityLevelSchema,
+  objects: z.array(sceneObjectSchema),
+  referenceFrames: z.array(referenceFrameSchema).max(4).default([]).superRefine((frames, context) => {
+    const seen = new Set<string>();
+    frames.forEach((frame, index) => {
+      if (seen.has(frame.view)) context.addIssue({ code: "custom", path: [index, "view"], message: "Reference frame views must be unique." });
+      seen.add(frame.view);
+    });
+  }),
+  referenceImages: z.array(referenceImageSchema).max(4).default([]).superRefine((images, context) => {
+    const seen = new Set<string>();
+    images.forEach((image, index) => {
+      if (seen.has(image.view)) context.addIssue({ code: "custom", path: [index, "view"], message: "Reference image views must be unique." });
+      seen.add(image.view);
+    });
+  }),
+});
 const captureViewsListSchema = z.array(z.enum(captureViewAngles)).min(1).max(captureViewAngles.length).default([...captureViewAngles]).superRefine((views, context) => {
   const seen = new Set<string>();
   views.forEach((view, index) => {
@@ -137,6 +165,28 @@ export const captureViewsSchema = z.strictObject({
   height: z.number().int().min(1).max(4_096).default(512),
   format: z.enum(["png", "jpeg"]).default("png"),
   contact_sheet: z.boolean().default(false),
+  overlay_reference: z.boolean().default(false),
+  grid: z.boolean().default(false),
+});
+export const setReferenceFrameSchema = z.strictObject({
+  command: z.literal("set_reference_frame"),
+  ...referenceFrameSchema.shape,
+});
+export const setReferenceImageSchema = z.strictObject({
+  command: z.literal("set_reference_image"),
+  view: z.enum(captureViewAngles),
+  file_name: z.string().min(1).max(255).optional(),
+  width: z.number().int().min(1).max(4_096).optional(),
+  height: z.number().int().min(1).max(4_096).optional(),
+  saved_at: z.string().min(1).max(100).optional(),
+  remove: z.boolean().default(false),
+}).superRefine((command, context) => {
+  if (!command.remove && (!command.file_name || command.width === undefined || command.height === undefined || !command.saved_at)) {
+    context.addIssue({ code: "custom", message: "file_name, width, height, and saved_at are required unless remove is true." });
+  }
+  if (command.remove && (command.file_name !== undefined || command.width !== undefined || command.height !== undefined || command.saved_at !== undefined)) {
+    context.addIssue({ code: "custom", message: "remove commands must not include image metadata." });
+  }
 });
 
 export const compareToReferenceSchema = z.strictObject({
@@ -164,6 +214,7 @@ export const batchableCommandSchema = z.discriminatedUnion("command", [
   duplicateSchema,
   deleteSchema,
   importGlbSchema,
+  setReferenceImageSchema,
 ]);
 
 export const singleCommandSchema = z.discriminatedUnion("command", [
@@ -177,6 +228,8 @@ export const singleCommandSchema = z.discriminatedUnion("command", [
   captureViewsSchema,
   compareToReferenceSchema,
   exportSchema,
+  setReferenceFrameSchema,
+  setReferenceImageSchema,
 ]);
 
 export const batchCommandSchema = z.strictObject({
@@ -198,8 +251,17 @@ export const mcpCaptureViewsSchema = captureViewsSchema
     height: z.number().int().min(1).max(512).default(512),
     format: z.literal("jpeg").default("jpeg"),
     contact_sheet: z.boolean().default(false),
+    overlay_reference: z.boolean().default(false),
+    grid: z.boolean().default(false),
   })
   .strict();
+export const mcpSetReferenceFrameSchema = referenceFrameSchema.omit({ image_width_px: true, image_height_px: true }).strict();
+export const mcpAnalyzeReferenceSchema = z.strictObject({
+  view: z.enum(captureViewAngles),
+  horizontal_segments: z.number().int().min(2).max(64).default(16),
+  vertical_segments: z.number().int().min(2).max(64).default(16),
+  include_grid: z.boolean().default(false),
+});
 
 export const mcpCompareToReferenceSchema = compareToReferenceSchema.omit({ command: true }).strict();
 
@@ -225,3 +287,7 @@ export type ImportSource = z.infer<typeof importSourceSchema>;
 export type SingleCommand = z.infer<typeof singleCommandSchema>;
 export type BatchCommand = z.infer<typeof batchCommandSchema>;
 export type EngineCommand = z.infer<typeof commandSchema>;
+export type ReferenceFrame = z.infer<typeof referenceFrameSchema>;
+export type ReferenceImage = z.infer<typeof referenceImageSchema>;
+export type SetReferenceFrameCommand = z.infer<typeof setReferenceFrameSchema>;
+export type SetReferenceImageCommand = z.infer<typeof setReferenceImageSchema>;

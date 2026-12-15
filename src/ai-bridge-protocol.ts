@@ -11,7 +11,7 @@ export const BRIDGE_LIMITS = Object.freeze({
 
 export const NO_BROWSER_MESSAGE = "المتصفح غير متصل. افتح Nexora واضغط ربط الذكاء الاصطناعي. / Browser is disconnected. Open Nexora and click Connect AI.";
 
-export type BrowserOperation = "get_environment" | "execute_commands" | "get_scene" | "undo" | "redo" | "capture_views" | "compare_to_reference" | "import_glb";
+export type BrowserOperation = "get_environment" | "execute_commands" | "get_scene" | "undo" | "redo" | "capture_views" | "compare_to_reference" | "analyze_reference" | "set_reference_frame" | "import_glb";
 
 export interface BrowserRequest {
   type: "request";

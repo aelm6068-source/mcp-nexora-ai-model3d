@@ -3521,6 +3521,10 @@ main,
   object-fit: contain;
 }
 
+.design-viewport:has(.reference-panel) .viewport-center {
+  min-block-size: 200px;
+}
+
 .reference-panel,
 .capture-controls,
 .capture-results {

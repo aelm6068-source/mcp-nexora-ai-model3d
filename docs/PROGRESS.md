@@ -250,3 +250,14 @@
 ### نتيجة الالتزام والبناء والنشر لـU — 2026-12-15
 
 دُفع commit [`91f7a42`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/commit/91f7a42) والوسم [`stage-9a`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-9a) إلى `origin/main`. أعيد بناء الإنتاج بعد الالتزام، وأُثبت معرّف البناء `91f7a42` داخل `dist`. نجحت محاولة Worker الوحيدة: الإصدار `ee7b46d4-9af1-48b0-aa12-892bb05634a7` على https://nexora-ai-bridge.jdkssjjxsi.workers.dev، بحزمة 972.93 KiB (186.68 KiB gzip). نجحت محاولة Pages preview الوحيدة على https://22f0fade.mcp-nexora-ai-model3d.pages.dev، alias https://preview.mcp-nexora-ai-model3d.pages.dev؛ أعادت الروابط الثلاثة للـWorker health والـpreview والـalias HTTP 200. لم يُجر اختبار MCP أو Chromium حي على الإنتاج؛ التحقق الوظيفي الكامل بقي محليًا ضد `wrangler dev`.
+
+
+## المرحلة V — تحليل المرجع والمعايرة (`stage-9b`) — 2026-12-15
+
+**الحالة:** اجتازت القبول المحلي. أضيف دعم حتى أربع صور مرجعية محلية بأدوار front/back/left/right/top/three_quarter، مع تخزين الصور في IndexedDB v5 وهجرة مرجع v4 القديم إلى front، وحفظ metadata داخل مستند المشهد. أضيفت أداتا MCP `analyze_reference` و`set_reference_frame`؛ الأولى تعيد القناع والحدود بالبكسل وبالنسب، المركز والنقاط القصوى، نسبة الأبعاد، عروض القطاعات الأفقية والرأسية، محيطًا مبسطًا لا يتجاوز 64 نقطة بإحداثيات معيارية وy للأعلى، ولوحة ألوان حتمية حتى خمسة ألوان، وملخصًا وصورة شبكة مرقمة كل 10% اختياريًا. المعايرة تربط الصورة بوحدات المشهد وتضع الأرض عند y=0 وتتمركز؛ وتعيد تحذيرًا عند اختلاف مقياس الإطارات فوق tolerance قابل للضبط.
+
+تدعم `capture_views` خياري `overlay_reference` و`grid`، ويعرض العارض الصور كطبقات شفافة. أصلح تخطيط لوحة المرجع بحيث تحتفظ مساحة العارض بحد أدنى 200px ولا تُقص قائمة الإجراءات.
+
+**التحقق المحلي:** نجح `npm run typecheck` و`npm run typecheck:worker`، واختبارات الوحدة 53/53 (بما فيها 4 اختبارات لصور دائرة ومستطيل ومزهرية مولدة)، واختبارات Worker ‏18/18، و`worker:smoke` مع 11 أداة عبر مساري رابط السر وBearer على `wrangler dev`، وPlaywright الكامل 76/76، وPWA ‏5/5. شملت مصفوفة الاستجابة 56 تركيبة من 7 مقاسات × لغتين × 4 ثيمات. الاختبار المحدد `capture_views exports PNG and JPEG offscreen without moving the user camera; reference images persist and delete locally` اجتاز 1/1، ويتضمن فتح قائمة الإجراءات بالنقر الفعلي بعد إعادة التحميل، وليس استدعاء DOM مباشرًا.
+
+**البناء والالتزام والنشر:** سيعاد بناء الإنتاج بعد الالتزام للتحقق من معرّف البناء، ثم يُدفع commit والوسم [`stage-9b`](https://github.com/aelm6068-source/mcp-nexora-ai-model3d/tree/stage-9b). تحفظ محاولة نشر واحدة لكل من Worker وPages إلى ما بعد الدفع. لا يُجرى Chromium أو MCP حيًا على الإنتاج؛ التحقق الوظيفي يستخدم `wrangler dev` محليًا.
