@@ -1,0 +1,244 @@
+2026-12-09 | 4cbf22f | أنشأت مستودع MCP Nexora AI model3D العام بهيكل Vite وTypeScript وترخيص AGPL-3.0 وREADME وCONTRIBUTING والثيمات الأربع وتخطيط المرحلة الثانية.
+2026-12-09 | aa82327 | أضفت وثيقة المشروع كاملة في docs/SPEC.md.
+2026-12-09 | نشر المرحلة الثانية | أنشأت مشروع Cloudflare Pages ونشرت المعاينة على فرع preview؛ رابط النشر https://685a69fc.mcp-nexora-ai-model3d.pages.dev.
+2026-12-09 | 42de599 | حدّثت المواصفات لخطة المرحلة الثالثة ومسارات وصول الذكاء الاصطناعي.
+2026-12-09 | 165b512 | نفذت شاشات المشاريع وإنشاء المشروع والتصميم الأولية والإعدادات للمرحلة الثالثة.
+2026-12-09 | 03eda84 | أصلحت قفل التكبير ولوحة الإعدادات بعد ظهور مشاكل قصّ الشاشة.
+2026-12-09 | 07f5d89 | أعدت تصميم واجهات المرحلة الثالثة بهوية Nexora Facet.
+2026-12-09 | نشر Nexora Facet | نشرت معاينة المرحلة الثالثة على Cloudflare Pages برابط النشر https://e92519c2.mcp-nexora-ai-model3d.pages.dev.
+2026-12-09 | bb7074c | أصلحت viewport الهاتف ومواضع RTL وأضفت لوحة تشخيص تجاوز الحدود؛ Playwright بالمحاكاة اجتاز 60 حالة.
+2026-12-09 | 9412593 | أزلت وضع قفل التكبير وأعدت التكبير الطبيعي للمتصفح، مع تحديث README وSPEC.
+2026-12-09 | فحص نشر bb7074c | نجح طلب النشر، لكن فحص الرابط أعاد HTTP 403؛ لم يتأكد وصول المستخدم إلى الإصلاحات من المعاينة.
+2026-12-10 | 856fdc4 | أصلحت إدخال اسم المشروع مع IME العربية وخطط الشاشة المتجاوبة؛ اجتاز الاختبار 40 تركيبة وIME والكتابة العادية.
+2026-12-10 | 66b119f | وثّقت نتيجة نشر المرحلة 3B في docs/PROGRESS.md.
+2026-12-10 | نشر المرحلة 3B | نشرت معاينة ناجحة على https://2c6a8662.mcp-nexora-ai-model3d.pages.dev.
+2026-12-10 | ac6bd46 | أضفت PWA: manifest وأيقونات محلية وService Worker وكاش app-shell وتجربة تحديث وتثبيت.
+2026-12-10 | 9b06ee0 | وثّقت نتيجة نشر المرحلة 3C ومراجعها الرسمية في docs/PROGRESS.md.
+2026-12-10 | نشر المرحلة 3C | فشلت المحاولة الوحيدة بمهلة اتصال Cloudflare (`fetch failed`) ولم يُنشأ نشر جديد.
+2026-12-10 | e8debf6 | أضفت عارض Three.js/WebGL2 للرسم عند الحاجة، مع حدود دقة/MSAA وFXAA وتعامل فقد السياق ومقاييس الأداء.
+2026-12-10 | 1a309c0 | وثّقت نتيجة نشر العارض في docs/PROGRESS.md.
+2026-12-10 | نشر المرحلة 4 | نجح النشر وتحقق HTTP 200 على https://81fbdab0.mcp-nexora-ai-model3d.pages.dev.
+2026-12-10 | c00a030 | أضفت محرك أوامر TypeScript مستقلًا عن DOM مع مخططات Zod وJSON Schema ودفعات ذرية وUndo/Redo وget_environment.
+2026-12-10 | ed59e82 | وثّقت نتيجة نشر محرك الأوامر في docs/PROGRESS.md.
+2026-12-10 | نشر المرحلة 5 | نجح النشر وتحقق HTTP 200 على https://43b50253.mcp-nexora-ai-model3d.pages.dev.
+2026-12-10 | محاولة المرحلة 5B | أضفت محليًا ربط المحرك بالعارض وشجرة المشهد والخصائص والمقابض والحفظ؛ فشل اختبار إعادة تسمية العنصر بعد محاولتي إصلاح، فتوقفت دون commit أو tag أو نشر.
+2026-12-10 | اختبارات المرحلة 5B | نجح typecheck والبناء و12 اختبار وحدة، لكن مصفوفة Playwright الكاملة واختبارات PWA لم تكتمل؛ لم يُختبر على هاتف Android فعلي.
+2026-12-11 | docs/PROGRESS.md | أضفت حينها نتيجة توقف المرحلة 5B وسبب الفشل والملفات المحلية غير المرفوعة والمشاكل المعروفة؛ كان التحديث محليًا قبل استكمال المرحلة لاحقًا.
+2026-12-11 | docs/WORK_LOG.txt | أنشأت هذا السجل التراكمي، بسطر مستقل لكل commit أو نشر أو فحص أو نتيجة رئيسية حتى الآن.
+2026-12-11 | stage-5b إصلاح إعادة التسمية | أصلحت السبب الجذري لقبول معرّف الكائن من `data-object-name-id` مع إبقاء تبويب شجرة المشهد بعد إعادة التسمية.
+2026-12-11 | stage-5b تحسين الواجهة | أزلت تسميات المراحل الداخلية والتكرار في صفحة الإنشاء، وسّعت تشخيص overflow، ووضعت اسم المشروع وشارة المستوى في صف واحد.
+2026-12-11 | stage-5b اختبار المحرر | بعد إعادة التحميل أظهر الاختبار الكائن المخفي قبل تحديده، وتحقق أن تصدير GLB يتضمن الاسم المعدّل؛ الاختبار المستهدف نجح.
+2026-12-11 | stage-5b اختبارات الاستجابة | أضفت قيوداً على تساوي scrollWidth/clientWidth، والتحقق من المسارات والمحتوى والمحاذاة ولوحة التشخيص عند 360×800؛ أول تشغيل كامل كشف محدداً غير فريد فتم تضييقه.
+2026-12-11 | stage-5b قبول محلي | `npm run typecheck` و`npm run test:unit` (12/12) والبناء نجحت؛ البناء أظهر chunk العارض 649.08KB غير مضغوط (162.15KB gzip)، دون blur ثقيل في CSS.
+2026-12-11 | stage-5b Playwright | بعد إصلاح المحدد نجح التشغيل الكامل 50/50، شاملاً 40 تركيبة من 5 مقاسات × لغتين × 4 ثيمات، و10 اختبارات للمحرر والعارض والتشخيص وIME.
+2026-12-11 | stage-5b PWA | نجحت اختبارات PWA الثلاثة، بما فيها ظهور شريط «يتوفر تحديث» وتشغيل «تحديث الآن» وإرسال `SKIP_WAITING`، والعمل دون اتصال في محاكاة الهاتف وسطح المكتب.
+2026-12-11 | f879e50 | ثبّتت إصلاحات المرحلة F واختباراتها على `wip/stage-5b` بعد اجتياز القبول؛ أنشأت ودفعت الوسم `stage-5b`.
+2026-12-11 | f879e50 | دُمج `wip/stage-5b` في `main` بالتقديم السريع ودُفع `main` إلى GitHub.
+2026-12-11 | نشر stage-5b | أعيد البناء بعد تثبيت commit hash؛ نجح اختبار PWA 3/3 ثم نجحت محاولة النشر الوحيدة على https://ac67e47a.mcp-nexora-ai-model3d.pages.dev.
+2026-12-11 | docs/PROGRESS.md | وثقت اكتمال F، ونتائج القبول، والوسم والدمج والنشر، مع إبقاء توقف E السابق كسجل تاريخي.
+2026-12-11 | stage-6a محرك GLB | أضفت الأمر import_glb ومخططاته وحدود الملفات حسب المستوى، وتحليل المثلثات/الصور/الخامات ورسائل الرفض الرقمية إلى المحرك والتوثيق المولد وget_environment.
+2026-12-11 | stage-6a معالجة الأصول | أضفت فحص GLB، تطبيع Y-up والتمركز على الأرض وضبط أكبر بُعد، التبسيط الاختياري بـmeshoptimizer مع سمات UV، وتصغير الصور مع الاحتفاظ بالأصل في IndexedDB.
+2026-12-11 | stage-6a واجهة الاستيراد | أضفت اختيار الملف والسحب والإفلات وURL مع رسالة CORS، وتحليلًا قبل التأكيد، وتحميلًا كسولًا للمحمّلات والمفككات واستثناءها من precache.
+2026-12-11 | stage-6a اختبارات | أضفت GLB مولدًا واختبارات للتبسيط الكبير والحجم والتحليل والتخزين، وحالات المحرر والاستجابة وPWA؛ كشف اختبار WASM وحدة stride الخاطئة وصُححت إلى عدد مكونات الرأس.
+2026-12-11 | stage-6a قبول محلي | نجح typecheck، وVitest 19/19، وبناء الإنتاج، وPlaywright 53/53، وPWA 3/3؛ لم يظهر blur، ولم تُدرج المفككات في precache.
+2026-12-11 | c1fdcbb | ثبتت G على main وأنشأت ودفعت commit والوسم stage-6a إلى GitHub.
+2026-12-11 | نشر stage-6a | فشلت محاولة النشر الوحيدة أثناء الرفع (`Failed to upload files` عند 14/37)؛ لم تُكرر، وكانت معاينة F آخر نشر ناجح حينها.
+2026-12-11 | docs/PROGRESS.md | وثقت متطلبات G واختباراتها وروابطها ومشكلاتها المعروفة ونتيجة النشر قبل بدء H.
+2026-12-11 | stage-6b capture_views | أضفت المخطط والتحقق والتنفيذ والتوثيق المولد لالتقاط الزوايا الست بصيغتي PNG/JPEG، مع contact sheet وحدود المستوى وبيانات الكاميرا دون تغيير كاميرا المستخدم؛ يمنع الأمر داخل batch.
+2026-12-11 | stage-6b reference storage/UI | أضفت تخزين الصورة المرجعية في IndexedDB v3، وواجهة الرفع والطبقة ذات الشفافية وضوابط الإظهار والحذف والاستعادة، ونتائج الالتقاط والتنزيل.
+2026-12-11 | stage-6b responsive layout | أصلحت انهيار ارتفاع العارض وتغطية شريط الأدوات لمنطقة اللمس في landscape، وحسّنت رسالة اختبار الاستجابة لتعرض قياسات الحاويات عند الفشل.
+2026-12-11 | stage-6b acceptance | نجح typecheck، وVitest 20/20، والبناء، وPlaywright 54/54، وPWA 3/3؛ اجتازت مصفوفة المقاسات × اللغات × الثيمات، واختبار capture/ref وحفظ رقم البناء وشريط التحديث. لم يحدث اختبار فعلي على Redmi 14C.
+2026-12-11 | فحص مساحة التخزين | بلغت المساحة 94% أولًا؛ لم يخفض npm cache clean حجم المجلد المقاس، ومنعت الحماية إزالة كاش npx. لاحقًا أزلت فقط مخرجات build/Playwright التي أنشأتها (`dist` و`test-results`، نحو 4.9MB) دون المساس بالمصادر؛ أظهر الفحص الأخير 100% استخدامًا و34MB متاحة.
+2026-12-11 | docs/PROGRESS.md | أضفت نتيجة قبول H ومراجع Three.js الرسمية وموعد توثيق commit والوسم والنشر.
+2026-12-11 | daa930a | أنشأت commit H `feat: capture multi-angle views and references` والوسم `stage-6b`، ودُفعا بنجاح إلى `origin/main` ومستودع GitHub.
+2026-12-11 | نشر stage-6b | نجحت المحاولة الوحيدة عبر Wrangler 4.172.0؛ المعاينة https://201c0527.mcp-nexora-ai-model3d.pages.dev وأعادت HTTP 200. لم تُكرر المحاولة.
+2026-12-11 | docs/PROGRESS.md | سجلت نجاح معاينة H ورابطها، مع إبقاء محاولة النشر النهائية الوحيدة للطابور.
+2026-12-11 | النشر النهائي للطابور | نجحت المحاولة الوحيدة عبر Wrangler 4.172.0 على https://e879470c.mcp-nexora-ai-model3d.pages.dev؛ تحقق HTTP 200، وهو أحدث رابط معاينة.
+2026-12-11 | docs/PROGRESS.md | أضفت نتيجة النشر النهائي ورابطه، وأبقيت فشل نشر G التاريخي مميزًا عن نجاح محاولتي H والنهائية.
+
+2026-12-11 | stage-7a manifest/settings | غيّرت وضع PWA إلى fullscreen مع ترتيب display_override والاتجاه any، وأضفت Fullscreen API وملاحظة إعادة تثبيت التطبيق.
+2026-12-11 | stage-7a responsive layout | أضفت safe-area والقائمة الثانوية المحصورة والدرج ثلاثي الحالات، وأخفيت قسم المرجع افتراضيًا وأبقيت عداد مثلثات واحدًا.
+2026-12-11 | stage-7a responsive fixes | فتحت قسم المرجع قبل رفع الملف، ومررت canvas للعرض قبل اللمس، وأزلت CSS override المتأخر الذي كان يفرض toolbar أفقيًا عند 800×360 و640×360.
+2026-12-11 | stage-7a acceptance | نجح typecheck (exit 0)، وVitest 20/20، والبناء، وPlaywright 70/70 (56 تركيبة مقاسات × لغات × ثيمات ضمن 7 مقاسات)، واختبارات PWA 5/5، ومنها Fullscreen المدعوم وغير المدعوم.
+2026-12-11 | stage-7a build id | تحقق ظهور `36ea9bd · 2026-12-11` في الإعدادات قبل commit؛ سيُعاد البناء بعد commit لإظهار معرف الإصدار النهائي في المعاينة.
+2026-12-11 | security note | وثقت أن قالب Playwright `error-context.md` تشخيص قياسي من `playwright@1.65.2` وليس حقن تعليمات، وفق توضيح المستخدم.
+2026-12-11 | 01b526f | ثبّتت تغييرات المرحلة N بعد اجتياز القبول؛ أنشأت الوسم المشروح `stage-7a` ودفعت `main` والوسم إلى GitHub.
+2026-12-11 | stage-7a build id | أعدت `npm run build` بعد commit وتحققت من ظهور `01b526f · 2026-12-11` في ملفات الإنتاج.
+2026-12-11 | نشر stage-7a | نُفذت محاولة واحدة عبر Wrangler 4.172.0؛ انتهت بمهلة OAuth قبل رفع الملفات، ولم تُكرر. لم ينتج رابط معاينة جديد.
+
+2026-12-11 | stage-7b local exporters | أضفت تصدير GLB وglTF وOBJ/MTL وSTL وPLY بتحميل كسول وخيارات الاسم والمحور والوحدة والخامات دون تعديل المشهد الجاري.
+2026-12-11 | stage-7b OBJ/MTL | أنشأت MTL محليًا، وربطت أسماء الخامات الفريدة بـusemtl وmtllib؛ تصدير OBJ بلا MTL عند إيقاف الخامات.
+2026-12-11 | stage-7b converter API | أضفت خدمة GLB إلى FBX بـBlender وHTTP jobs وحالة وتنزيل مؤقت، مع حد 25 MiB وCORS ومفتاح اختياري وحذف ملفات المهام ورفض المراجع الخارجية.
+2026-12-11 | stage-7b converter security | أضفت سكربت Blender ثابتًا عبر spawn دون shell، وصورة غير جذرية وحدود موارد وfilesystem للقراءة فقط؛ لم يُختبر بناء Docker لغياب Docker.
+2026-12-11 | stage-7b concurrency | حجزت سعة التحويل قبل قراءة جسم الطلب وأضفت اختبار سباق للطلبات المتزامنة.
+2026-12-11 | stage-7b materials | أزلت خامات FBX عند إيقاف خيار التضمين، وربطت إعدادات المحاور والوحدات بتصدير Blender.
+2026-12-11 | stage-7b UI and API key | أضفت حوار التصدير وإعداد رابط الخدمة والمفتاح محليًا؛ ترسل الواجهة Authorization للرفع والاستعلام والتنزيل، ويثبت Playwright ذلك بمفتاح وهمي.
+2026-12-11 | stage-7b engine | أضفت أمر export وتوثيقه وقوائم صيغ محلية/بعيدة إلى get_environment.
+2026-12-11 | stage-7b responsive tests | أضفت فحص حوار التصدير لمصفوفة الاستجابة، وحدّثت عدد بطاقات التوثيق في اختباري Playwright وPWA بعد إضافة الأمر.
+2026-12-11 | stage-7b retry test | وسّعت اختبار تدفق FBX ليحاكي ثلاث انقطاعات حالة؛ يظهر زر إعادة المحاولة ثم تُستكمل المهمة وتُنزّل.
+2026-12-11 | stage-7b docs | حدثت README للتشغيل المحلي ونشر الخدمة عبر Compose دون نشرها، وسجلت مصادر وقرارات O في docs/DECISIONS.md.
+2026-12-11 | stage-7b security | راجعت الملفات وGit/hooks/Actions؛ لم تُقرأ أو تُطبع أو تُرسل قيمة سر حقيقية، ووثقت الملاحظات في docs/SECURITY_NOTES.md.
+2026-12-11 | stage-7b acceptance | نجح typecheck، وVitest 21/21، وخدمة التحويل 5/5 مع Blender 4.0.2، وPlaywright 73/73، وPWA 5/5، وبناء الإنتاج.
+2026-12-11 | 6ad3ac6 push | دُفع commit المرحلة O والوسم stage-7b إلى origin/main؛ تحقق تطابق الفرع والوسم البعيدين.
+2026-12-11 | stage-7b post-commit build | نجح npm run build بعد الالتزام، وتحقق ظهور معرّف البناء 6ad3ac6 في ملفات الإنتاج.
+2026-12-11 | stage-7b deploy | نجحت محاولة النشر الوحيدة عبر Wrangler 4.172.0 على https://e0020d2f.mcp-nexora-ai-model3d.pages.dev؛ تحقق HTTP 200. رابط الفرع: https://preview.mcp-nexora-ai-model3d.pages.dev. لم تُنشر خدمة التحويل.
+2026-12-11 | docs/PROGRESS.md وdocs/WORK_LOG.txt | وثقت دفع المرحلة O ووسمها وإعادة البناء ونتيجة المعاينة الناجحة.
+
+2026-12-11 | stage-7c comparison engine | أضفت compare_to_reference ومخططه وتوثيقه، واستخراج alpha أو فصل خلفية الحواف، وتطبيع silhouette وIoU ونسب الأبعاد وصورة الفرق.
+2026-12-11 | stage-7c renderer and UI | أضفت رندرًا مؤقتًا 256×256 بالعارض الحالي، اختيار front أو البحث في ست زوايا، وعرض الدرجة وصورة الفرق والشرح داخل لوحة المرجع مع إبطال النتائج القديمة عند تغير المرجع أو المشهد.
+2026-12-11 | stage-7c tests | أضفت اختبارات Vitest لأشكال Three.js المولدة وألوان الفروق، واختبار Playwright لرفع مرجع وتشغيل مقارنة الزوايا الست مع ثبات الكاميرا والمشهد.
+2026-12-11 | stage-7c responsive fix | كشفت مصفوفة Playwright تجاوزًا قدره 2px في شريط الشفافية؛ أزلت هامش المتصفح الافتراضي وثبتت قياس الصندوق، ثم نجح الاختبار المستهدف والمصفوفة الكاملة.
+2026-12-11 | stage-7c acceptance | نجح typecheck، وVitest 27/27، واختبارات التحويل 5/5 مع Blender 4.0.2، وPlaywright 74/74 (56 تركيبة للمقاس × اللغة × الثيم)، وPWA 5/5 والبناء؛ اجتازت P القبول المحلي قبل تثبيت commit.
+2026-12-11 | 01ab500 | ثبّتت المرحلة P بعد اجتياز القبول؛ أنشأت الوسم stage-7c المشروح ودفعت main والوسم إلى GitHub.
+2026-12-11 | stage-7c post-commit build | نجح npm run build بعد commit، وتحقق ظهور 01ab500 في dist/sw.js وحزمة التطبيق.
+2026-12-11 | stage-7c deploy | فشلت محاولة النشر الوحيدة عبر Wrangler 4.172.0 أثناء رفع الملفات عند 36/41؛ لم تُكرر. أعاد رابط preview السابق HTTP 200، لكن حزمته ما زالت من stage-7b (6ad3ac6) ولا تحتوي 01ab500.
+2026-12-11 | stage-7c credential handling | استُخدمت مراجع الاعتماد للمصادقة المصرح بها إلى GitHub وCloudflare فقط؛ لم تُقرأ أو تُطبع قيمها ولم تُحفظ في ملفات المشروع أو commit أو السجل.
+
+2026-12-12 | stage-8 preflight | استعدت مواصفات R/S/T؛ تحققت أن main عند fca8e5e، وأن المساحة المتاحة 11GB (86%) وinodes ‏42%؛ أضفت مصادر مراجعة Cloudflare/MCP/Claude/OpenAI وحدود SQLite وتعارض صفحة Cloudflare إلى docs/DECISIONS.md. لم تُعدّل ملفات التطبيق بعد.
+2026-12-12 | stage-8 R dependency | ثبّتت `@modelcontextprotocol/sdk@1.32.2` بإصدار دقيق مع تعطيل lifecycle scripts؛ npm audit راجع 216 حزمة وأظهر 0 vulnerabilities.
+2026-12-12 | stage-8 R test runtime | ثبّتت `miniflare@5.20261207.0` بإصدار دقيق مع تعطيل lifecycle scripts؛ اخترته بدل `@cloudflare/vitest-pool-workers@0.23.0` لأن peer dependency لديها Vitest 4.1 بينما المشروع على Vitest 5.1.2.
+2026-12-12 | stage-8 R smoke | حدّثت اختبار SDK ليتحقق من الأدوات الثماني على رابط السر وBearer endpoint للجلسة نفسها؛ شغّل Wrangler مباشرةً عبر Node وأغلق مجموعة العمليات بعد النجاح.
+2026-12-12 | stage-8 R README | أضفت دليل MCP Inspector الرسمي وإرشادات عدم حفظ سر الجلسة وإلغاء الاتصال بعد الاستخدام.
+2026-12-12 | stage-8 R acceptance | نجح typecheck، وVitest ‏33/33، واختبار Worker ‏4/4، وtypecheck:worker، وsmoke لكلا مساري المصادقة (8 أدوات)، وworker:build dry-run ‏916.53 KiB / ‏175.87 KiB gzip.
+2026-12-12 | stage-8 R deploy | لم تُنفذ محاولة نشر Worker بعد؛ مقرر تنفيذ محاولة وحيدة بعد تثبيت المرحلة ودفعها.
+2026-12-12 | 0174816 stage-8a push | دُفع commit R والوسم stage-8a إلى origin؛ تطابق الفرع والوسم البعيدان، وظهر build id 0174816 بعد npm run build.
+2026-12-12 | stage-8a worker deploy | نُفذت محاولة Wrangler الوحيدة بعد الدفع؛ رفضت Cloudflare مورد أسرار Worker برسالة `No access to the specified resource.` لم ينشر Worker، ولم تُكرر المحاولة.
+2026-12-12 | stage-8a stop | أُوقفت المتابعة قبل S/T وفق شرط المستخدم عند فشل صلاحية النشر؛ لا يوجد رابط Worker منشور.
+2026-12-12 | 52f32bc stage-8a-resumed | أضيف Origin preview إلى ALLOWED_ORIGINS مع إبقاء observability معطلة؛ دُفع commit والوسم إلى GitHub.
+2026-12-12 | R preflight | تحقق workers.dev الحالي؛ Worker target لم يكن موجودًا؛ worker typecheck ناجح وworker test 4/4 وdry-run 916.53 KiB / 175.87 KiB gzip.
+2026-12-12 | R deploy resumed | محاولة Wrangler الوحيدة بعد إصلاح الصلاحية نجحت؛ Worker `https://nexora-ai-bridge.jdkssjjxsi.workers.dev`، version `7db4e553-5ef9-4c02-bba1-16fb8392cf70`.
+2026-12-12 | R live checks | `/health` HTTP 200؛ Origins preview والإنتاج preflight 204؛ Origin غير المصرح 403.
+
+2026-12-12 | stage-8b S UI/client | أضفت قسم الجسر العربي/الإنجليزي، sessionStorage مؤقتًا، رابطًا مخفيًا افتراضيًا، وBearer اختياريًا، وإدارة إنشاء/تجديد/إلغاء وstatus/activity وإرشادات `/ai/` و`/llms.txt`.
+2026-12-12 | stage-8b S engine/transport | أضفت WebSocket وheartbeat وإعادة اتصال تدريجية، وربط عمليات MCP الثماني بالطابور والمحرك والعارض المحليين، واستيراد GLB عبر HTTPS مع منع المضيفات المحلية وredirects وcredentials/Referer.
+2026-12-12 | stage-8b S regression fixes | كشف اختبار الجسر أن شرط الجاهزية يشترط جلسة موجودة قبل الإنشاء، ففُصلت جاهزية التصميم عن حالة الاتصال. وكشفت إضافة خيار الجسر تجاوز قائمة الأدوات عند 1280×720؛ وُسّطت القائمة وحُد ارتفاعها. نجحت الاختبارات المستهدفة للمقاس 1280×720 ‏8/8.
+2026-12-12 | stage-8b S acceptance | نجح typecheck، وVitest ‏33/33، وWorker ‏4/4 وtypecheck، واختبارات التحويل ‏5/5، وworker dry-run ‏916.53 KiB / ‏175.87 KiB gzip، وMCP SDK smoke ‏8 أدوات عبر مساري السر وBearer، وPlaywright ‏75/75، وPWA ‏5/5. لم تُجر بعد مراجعة سجلات Worker السحابية المباشرة.
+2026-12-12 | stage-8b S predeploy | فحص diff وأسماء الملفات وحالة Git وcommit authors وقراءة المساحة؛ لم يظهر commit غريب أو نمط اعتماد عالي الثقة في الملفات المعدلة. build id النهائي، commit/tag/push ونشر Pages والتحقق الحي من صفحات المساعدة ما زالت خطوات نهاية S.
+
+2026-12-13 | stage-8b S push | تحقق `main` عند `d8ae29d` ومطابقته `origin/main`؛ commit `d8ae29d` والوسم `stage-8b` موجودان على GitHub.
+2026-12-13 | stage-8b Pages deploy | نجح نشر Pages الوحيد لنهاية S على https://f318933a.mcp-nexora-ai-model3d.pages.dev؛ `/ai/` و`/llms.txt` أعادا HTTP 200 على رابط النشر وعلى https://mcp-nexora-ai-model3d.pages.dev؛ build id هو `d8ae29d`.
+2026-12-13 | Worker user-agent checks | على `https://nexora-ai-bridge.jdkssjjxsi.workers.dev` أعاد `/health` ‏200 ومسار MCP التجريبي ‏404 مع User-Agent وصفي و`curl/8.5.0` و`python-requests/2.32.3`؛ لم يظهر تحدٍ أو حجب من Cloudflare، ولم يُعَد نشر Worker.
+2026-12-13 | stage-8c T live attempt | رد إنشاء الجلسة افتقد `Access-Control-Allow-Origin` رغم نجاح preflight؛ Chromium منع قراءة POST ولم يحفظ الجلسة. حد الإنشاء 3/ساعة وأعادت المحاولة المباشرة HTTP 429. لذلك لم تكتمل اختبارات MCP SDK/Playwright الحية أو الأدوات والحدود والإلغاء.
+2026-12-13 | stage-8c session status | ألغيت الجلسة الأقدم؛ قد تبقى جلستان من محاولتي Chromium حتى TTL الافتراضي 24 ساعة لعدم توفر بيانات الإدارة. لم تُطبع أسرار. التفاصيل في `docs/SECURITY_NOTES.md`.
+2026-12-13 | stage-8c final records | وُثّق أن T غير مكتملة، مع استمرار `observability.enabled = false` وعدم إعادة نشر Worker؛ بناء/commit/tag/push ونشر Pages النهائي الواحد يجري استكماله بعد التوثيق.
+2026-12-13 | stage-8c pre-commit build | نجح `npm run build`، وتحقق ظهور build id `d8ae29d` في `dist/sw.js` وحزمة التطبيق؛ سيعاد البناء بعد تثبيت commit المرحلة.
+
+2026-12-13 | stage-8c CORS repair | أضفت sessionCors لردود /api/sessions ومساراتها، مع ACAO للأصل المسموح فقط وVary: Origin و403 للأصل غير المسموح؛ أبقيت MCP وWebSocket دون تغيير.
+2026-12-13 | stage-8c local tests | نجح npm run test:worker (9/9)، وnpm run typecheck:worker، وnpm run typecheck؛ نجح Chromium المحلي من Pages إلى wrangler dev (1/1) بإنشاء جلسة محلية وإلغائها، وأُعيد بعد النشر.
+2026-12-13 | stage-8c Worker deploy | بعد نجاح الاختبار المحلي نُشر Worker مرة واحدة؛ version 3b56b905-5af2-4fbd-b3fb-0a650abc5554، 917.63 KiB / 176.06 KiB gzip؛ ظلت observability.enabled = false.
+2026-12-13 | stage-8c deployed CORS checks | /health أعاد 200؛ GET لإدارة جلسة مجهولة من Origin مسموح أعاد 404 مع ACAO وVary، ومن Origin مرفوض أعاد 403 بلا ACAO ومع Vary؛ لم يُنشر Worker مرة أخرى.
+2026-12-13 | stage-8c live T attempt | تعذر Chromium على Pages الإنتاجية؛ ظهر تطبيق preview، ثم انتهى سيناريو T برسالة عامة عند مرحلة التصميم/الجلسة. لم تسجل المحاولة بيانات جلسة أو نتيجة إلغاء؛ لا يمكن تأكيد إن كان POST قد أنشأ جلسة أو إن كانت قد أُلغيت. لم تُرسل محاولة إنشاء أخرى.
+2026-12-13 | stage-8c temporary cleanup | حذفت scripts/.stage8c-live.mjs بعد المحاولة. لم يتغير كود Pages، لذلك لم يُنشر Pages.
+2026-12-13 | stage-8c documentation | حدّثت docs/PROGRESS.md وdocs/WORK_LOG.txt وdocs/DECISIONS.md وdocs/SECURITY_NOTES.md لتفصل نجاح إصلاح CORS والاختبارات والنشر عن عدم اكتمال T الحية.
+
+2026-12-15 | stage-9a U implementation | أضفت Durable Object للمشروع وSQLite snapshots/revisions وإعادة replay/hash وlimits، مزامنة WebSocket وIndexedDB offline queue مع rebase/idempotency وحذف المشروع، وحالة حفظ الوقت والrevision.
+2026-12-15 | stage-9a U jobs | أضفت طابور وظائف MCP الثقيلة وget_job والمهلة وإعادة إرسال نفس المعرف بعد انقطاع العارض وانتهاء الوظائف بعد 7 أيام ورسالة ثنائية اللغة عند غياب العارض.
+2026-12-15 | stage-9a U local acceptance | نجح typecheck؛ Vitest 47/47؛ Worker 18/18؛ typecheck:worker؛ converter 5/5؛ MCP SDK smoke المحلي 9 أدوات؛ worker dry-run 972.93 KiB/186.68 KiB gzip؛ Playwright 75/75؛ PWA 5/5؛ Cloud E2E المحلي 1/1 بعد إغلاق الصفحة وتنفيذ MCP ثم إعادة فتح المشروع. أُصلح انتظار اختباري غير حتمي وأعيدت المجموعة بنجاح.
+2026-12-15 | stage-9a U measurements | وثقت قياسات Workerd المحلية لمشهد 50 كرة و48,000 مثلث، 30 تشغيلًا لكل دفعة: p95/max بالمللي ثانية 1:2/4، 10:1/2، 25:2/2، 50:1/1، 100:2/2؛ لا تمثل القياسات عداد CPU سحابيًا.
+2026-12-15 | stage-9a U records | حُدّثت PROGRESS.md وWORK_LOG.txt وDECISIONS.md وSECURITY_NOTES.md. commit/tag/push ورقم بناء ما بعد الالتزام ومحاولتا نشر Worker/Pages الواحدة لكل مورد بانتظار استكمال نهاية المرحلة.
+
+2026-12-15 | 91f7a42 stage-9a push | دفعت commit U والوسم المشروح stage-9a إلى origin/main؛ تحقق نجاح الدفع إلى المستودع المحدد.
+2026-12-15 | stage-9a post-commit build | نجح npm run build بعد commit، وأثبت الفحص البرمجي ظهور build ID 91f7a42 داخل dist؛ المساحة المتاحة 25GB وinodes متاحة 1,151,847 (39% استخدامًا).
+2026-12-15 | stage-9a Worker deploy | نجحت محاولة Worker الوحيدة بالإصدار ee7b46d4-9af1-48b0-aa12-892bb05634a7، 972.93 KiB/186.68 KiB gzip؛ رابط الخدمة https://nexora-ai-bridge.jdkssjjxsi.workers.dev.
+2026-12-15 | stage-9a Pages preview | نجحت محاولة Pages الوحيدة على https://22f0fade.mcp-nexora-ai-model3d.pages.dev والـalias https://preview.mcp-nexora-ai-model3d.pages.dev؛ HTTP health/preview/alias أعاد 200. لم يُختبر Chromium أو MCP حيًا على الإنتاج.
+
+2026-12-15 | fd604e4 | وثّقت نتيجة نشر U في PROGRESS.md وWORK_LOG.txt وDECISIONS.md وSECURITY_NOTES.md؛ Worker وPages preview والـalias أعادت HTTP 200.
+2026-12-15 | stage-9b V image analysis | أضفت محلل RGBA حتميًا للقناع والحدود والمركز والنقاط القصوى ونسبة الأبعاد وعروض القطاعات وcontour DP ولوحة 5 ألوان وشبكة 10% اختيارية، مع اختبارات دائرة ومستطيل ومزهرية.
+2026-12-15 | stage-9b V reference storage | رفعت قاعدة IndexedDB إلى v5، ونقلت مرجع v4 إلى دور front، وأضفت حتى أربع صور متعددة الأدوار مع بقاء bytes محلية وحفظ metadata في المشهد.
+2026-12-15 | stage-9b V MCP/calibration | أضفت `analyze_reference` و`set_reference_frame` إلى MCP والجسر ومخططات Zod وget_environment والتوثيق؛ تشمل المعايرة وحدات المشهد والأرض والتمركز وتحذير اختلاف المقاييس.
+2026-12-15 | stage-9b V viewport/capture | أضفت طبقات الصور الشفافة وخياري overlay_reference وgrid لالتقاط الزوايا، وأصلحت انكماش viewport وقص قائمة الإجراءات عند فتح لوحة المرجع.
+2026-12-15 | stage-9b V tests | نجح typecheck وtypecheck:worker، وVitest ‏53/53، وWorker ‏18/18، وMCP SDK smoke ‏11 أداة على مساري المصادقة محليًا، وPlaywright ‏76/76 (56 تركيبة مقاس × لغة × ثيم)، وPWA ‏5/5. الاختبار `capture_views exports PNG and JPEG offscreen without moving the user camera; reference images persist and delete locally` نجح 1/1 مع نقر فعلي على القائمة.
+2026-12-15 | stage-9b V commit/push | ثبتت V في commit 6087014 والوسم stage-9b، ودُفع main والوسم إلى المستودع المصرح؛ ظهر build ID 6087014 بعد إعادة البناء.
+2026-12-15 | stage-9b V deploy | نجح Worker مرة واحدة بالإصدار f7d9e955-98fc-436f-88c2-98e23e1b17d0، ونجحت Pages مرة واحدة على https://e382030d.mcp-nexora-ai-model3d.pages.dev وalias preview؛ جميع فحوص HTTP أعادت 200 وتأكد build ID في الحزمة. لم يُجر Chromium أو MCP على الإنتاج.
+
+2026-12-15 | stage-9c W engine | أضفت Web graphs للعقد والروابط والمرآة ومخططات Zod وweb_create/web_edit atomic مع التراجع والإعادة وحدود 16 رسمًا و128 عقدة و256 حافة.
+2026-12-15 | stage-9c W viewport | أضفت عقدًا وروابط منخفضة الكلفة في العارض وتحديد لمس يحفظ webId/nodeId حتى عند تكرار معرّف العقدة بين رسوم Web.
+2026-12-15 | stage-9c W fill | أضفت skin وrevolve وvisual_hull داخل Web Worker، Surface Nets وتبسيط Meshopt والتحقق watertight ومثلثات المستوى؛ يخزن GLB محليًا مع source_web_id وبيانات إعادة الملء ويستبدل fill السابق.
+2026-12-15 | stage-9c W MCP/playbook | أضفت fill_web إلى MCP والجسر والمخططات والتوثيق، ومورد nexora://playbooks/model-from-image بحد 8 تكرارات افتراضيًا؛ حدّثت MCP smoke ليتحقق من 12 أداة وقراءة مورد playbook.
+2026-12-15 | stage-9c W acceptance | نجحت unit 60/60 وWorker 18/18 وPlaywright 78/78 وPWA 5/5؛ صُحح توقع بطاقات التوثيق في استجابة/PWA من 13 إلى 15. نجحت typecheck وtypecheck:worker وworker:smoke (12 أداة على المسارين) وworker dry-run 1004.36 KiB/192.48 KiB gzip وبناء الإنتاج.
+2026-12-15 | stage-9c W E2E metrics | مزهرية مولدة برمجيًا: IoU 0.9510558؛ CPU throttling 4×: Worker 80ms، إجمالي 436ms، resolution 96، و2304 مثلثات من حد 50,000. القياس محاكاة Chromium محلية.
+2026-12-15 | stage-9c W precommit | build ID قبل الالتزام 4aeb1b6؛ المساحة 24GB (67%) وinodes المتاحة 1,133,010 (40%). لم تُدرج ملفات pnpm المولدة غير المرتبطة بمشروع npm.
+2026-12-15 | stage-9c W records | حدّثت PROGRESS.md وWORK_LOG.txt وDECISIONS.md وSECURITY_NOTES.md؛ commit/tag/push والبناء بعد الالتزام ونشر Worker وPages لم ينفذ بعد.
+2026-12-15 | stage-9c W final hardening | شددت Zod بحيث تُرفض أسماء Web المكوّنة من مسافات قبل التنفيذ بدل رمي استثناء أثناء إنشاء الرسم؛ أضيفت الحالة إلى اختبار Web Engine ونجحت الوحدة 60/60 وtypecheck.
+2026-12-15 | stage-9c W final rerun | بعد إصلاح trim لاسم Web، نجحت الوحدة 60/60 وWorker 18/18 وPlaywright 78/78 وPWA 5/5؛ IoU 0.9510558، وقياس 4× CPU: Worker 98ms، إجمالي 670ms، resolution 96، 2304 مثلثات.
+2026-12-15 | 712f92a / stage-9c | ثبتت مرحلة W بعد اجتياز القبول؛ دُفع main والوسم stage-9c إلى مستودع المشروع.
+2026-12-15 | stage-9c post-commit build | نجح npm run build على 712f92a؛ تحقق ظهور build ID في dist/sw.js وحزمة التطبيق، وبقي git نظيفًا.
+2026-12-15 | stage-9c deployments | نجح نشر Worker مرة واحدة (version 0f43e7cd-1e45-40f8-b0a2-84f6dbb012aa، 1004.37 KiB/192.49 KiB gzip) وPages مرة واحدة؛ Pages preview https://d52aa495.mcp-nexora-ai-model3d.pages.dev. أعاد /health وPages HTTP 200. لم يُختبر MCP أو Chromium على الإنتاج؛ توقفت بعد W.
+
+============================================================
+تقرير شامل لأعمال مشروع MCP Nexora AI model3D
+تاريخ التقرير: 15 ديسمبر 2026
+============================================================
+
+الغرض والنطاق
+هذا الملف يجمع سجل العمل التراكمي سطرًا بسطر، ثم يضيف ملخصًا موحدًا للمراحل والميزات والاختبارات والقرارات والأمان والنشر حتى نهاية المرحلة W. استُخدمت السجلات الموجودة في docs/PROGRESS.md وdocs/WORK_LOG.txt وdocs/DECISIONS.md وdocs/SECURITY_NOTES.md لإعداد الملخص. لا يتضمن هذا الملف أي قيم أسرار أو رموز وصول.
+
+ملخص تنفيذي
+- أُنشئ مشروع ويب مستقل باسم MCP Nexora AI model3D ومستودعه العام، ثم تطورت الواجهة إلى تطبيق ويب متجاوب وPWA ومحرر ثلاثي الأبعاد بمحرك أوامر محلي.
+- أضيفت عمليات استيراد وتصدير النماذج، التقاط الزوايا، المراجع المرئية وتحليلها ومقارنتها، ثم جسر MCP على Cloudflare Worker وDurable Objects.
+- أُنجزت المراحل U ثم V ثم W بالتتابع، مع commits ووسوم ونشر Worker وPages لكل مرحلة. انتهى العمل عند W وفق الطلب؛ لم يبدأ أي عمل بعد W.
+- أحدث معاينة Pages: https://d52aa495.mcp-nexora-ai-model3d.pages.dev
+- Worker: https://nexora-ai-bridge.jdkssjjxsi.workers.dev
+- أحدث commit للتنفيذ: 712f92a (stage-9c). commit التوثيق اللاحق: 4c43c33؛ الوسم stage-9c باقٍ على 712f92a.
+
+1. إنشاء المشروع والواجهات الأولية
+أُنشئ مستودع MCP Nexora AI model3D العام ببنية Vite وTypeScript وترخيص AGPL-3.0 وREADME وCONTRIBUTING والثيمات الأربعة. أضيفت وثيقة SPEC كاملة، وأُنشئت معاينة مبكرة على Cloudflare Pages.
+
+نُفذت واجهات المشاريع، وإنشاء المشروع، وشاشة التصميم، وإعدادات اللغة والثيم، ثم أعيد ترتيب العرض ليتجاوب مع الشاشات العمودية والأفقية، ويعالج قص العناصر وRTL وsafe-area. أضيفت لوحة تشخيص مخفية لمقاييس viewport والتجاوزات. بناءً على قرار المستخدم، أزيل وضع قفل التكبير العام وعاد تكبير المتصفح الطبيعي، مع إبقاء إصلاحات التجاوز وتشخيص الشاشة. ثم أضيف التعامل الصحيح مع كتابة العربية وIME، وحالة المسودة، والتحقق من اسم المشروع، ومساحات العرض واللوحات.
+
+2. مراحل الواجهة وPWA والعارض والمحرك
+- stage-3b، commit 856fdc4: إصلاح اسم المشروع وIME العربية، وتحسين تخطيطات الهاتف والأفقي والشاشات العريضة. نجح typecheck وbuild وPlaywright 41/41 (40 تركيبة مقاس/لغة/ثيم واختبار IME). نُشرت المعاينة: https://2c6a8662.mcp-nexora-ai-model3d.pages.dev.
+- stage-3c، commit ac6bd46: إضافة manifest وأيقونات PWA وService Worker وكاش app-shell وتحديث/تثبيت التطبيق والعمل دون اتصال. نجحت اختبارات الوحدة والبناء وPWA 3/3 وPlaywright 41/41. محاولة النشر الوحيدة فشلت بمهلة اتصال (fetch failed) ولم تُكرر.
+- stage-4، commit e8debf6: إضافة عارض Three.js/WebGL2 مع MSAA وFXAA احتياطي، تحكم كاميرا باللمس والماوس، رسم عند الحاجة، حدود دقة، ورسائل فقد/استعادة سياق WebGL ومقاييس الأداء. نجح typecheck وbuild وPlaywright 47/47 وPWA 3/3. محاكاة 4× سجلت رسمًا 1.1ms للمشهد الفارغ. المعاينة: https://81fbdab0.mcp-nexora-ai-model3d.pages.dev. لم يُختبر هاتف فعلي.
+- stage-5، commit c00a030: إنشاء محرك TypeScript مستقل عن DOM ونموذج مشهد وأوامر الأشكال والتحويل والخامات والتسمية والنسخ والحذف، دفعات ذرية وUndo/Redo ومخططات Zod وJSON Schema وصفحة توثيق عربي/إنجليزي وget_environment. نجح typecheck وVitest 12/12 وbuild وPlaywright 47/47 وPWA 3/3. المعاينة: https://43b50253.mcp-nexora-ai-model3d.pages.dev.
+- stage-5b، commit f879e50: ربط المحرك بالعارض، وإكمال شجرة المشهد (تحديد/تسمية/إخفاء/إظهار/حذف)، التحويلات والخامات، سجل الأوامر، الحفظ في IndexedDB وتصدير GLB. أُصلح سبب إعادة التسمية، وحُسنت الواجهة وتشخيص التجاوز. نجح typecheck وVitest 12/12 وbuild وPlaywright 50/50 وPWA 3/3. المعاينة: https://ac67e47a.mcp-nexora-ai-model3d.pages.dev.
+- stage-6a، commit c1fdcbb: إضافة استيراد GLB من ملف أو سحب وإفلات أو URL، فحص وتحليل الأصول والميزانية، تطبيع Y-up ومركزية النموذج، تحسين meshoptimizer وتصغير الصور، حفظ الأصل في IndexedDB وتحميل المكتبات عند الحاجة. نجح typecheck وVitest 19/19 وbuild وPlaywright 53/53 وPWA 3/3. فشلت محاولة النشر الوحيدة أثناء رفع الملفات عند 14/37، ولم تُكرر.
+- stage-6b، commit daa930a: إضافة capture_views لست زوايا وصيغ PNG/JPEG وcontact sheet وبيانات الكاميرا، وإدارة صورة مرجع محلية في IndexedDB مع overlay وشفافية وإظهار/إخفاء/حذف واستعادة، دون تغيير كاميرا المستخدم. نجح typecheck وVitest 20/20 وbuild وPlaywright 54/54 وPWA 3/3. المعاينة: https://201c0527.mcp-nexora-ai-model3d.pages.dev. نجحت أيضًا معاينة لاحقة للطابور: https://e879470c.mcp-nexora-ai-model3d.pages.dev.
+
+3. المراحل N وO وP (stage-7a إلى stage-7c)
+- stage-7a، commit 01b526f: إعداد PWA لملء الشاشة، Fullscreen API، safe-area، قائمة إجراءات داخل الشاشة، درج المشهد/الخصائص، وحالات الاستجابة. نجح typecheck وVitest 20/20 وbuild وPlaywright 70/70 (56 حالة استجابة ضمن 7 مقاسات × لغتين × 4 ثيمات) وPWA 5/5. محاولة النشر الوحيدة انتهت بمهلة OAuth قبل رفع الملفات ولم تُكرر.
+- stage-7b، commit 6ad3ac6: إضافة التصدير المحلي GLB/glTF/OBJ/MTL/STL/PLY، وتحويل اختياري GLB إلى FBX عبر خدمة Blender موثقة وغير منشورة، مع حدود رفع ومهلة وتزامن وحماية من URIs خارجية. نجح typecheck وVitest 21/21 وخدمة التحويل 5/5 (بما فيها Blender 4.0.2) وPlaywright 73/73 وPWA 5/5. المعاينة: https://e0020d2f.mcp-nexora-ai-model3d.pages.dev. لم تُنشر خدمة التحويل.
+- stage-7c، commit 01ab500: إضافة compare_to_reference لاستخراج silhouette واستخدام alpha أو فصل خلفية متصلة بالحواف وحساب IoU ونسبة الأبعاد وصورة فرق والبحث في ست زوايا. نجح typecheck وVitest 27/27 وخدمة التحويل 5/5 وPlaywright 74/74 وPWA 5/5. محاولة النشر الوحيدة فشلت عند رفع الملفات 36/41 ولم تُكرر؛ رابط preview الموجود حينها بقي على بناء O.
+
+4. جسر MCP على Cloudflare، المراحل R وS وT (stage-8a إلى stage-8c)
+- R / stage-8a: إضافة Worker وDurable Object للجلسات وSQLite/WebSocket hibernation، سر جلسة عشوائي مخزن كتجزئة، جلسة سرية أو Bearer لنفس الجلسة، التجديد والإلغاء وحدود المعدل والطلبات والمهلة، أدوات MCP وتوثيقها، مع إيقاف observability. الاختبارات المحلية شملت typecheck وVitest 33/33 وWorker 4/4 وSDK smoke لثماني أدوات وdry-run. محاولة نشر أولى رُفضت بسبب صلاحية Cloudflare؛ توقفت المتابعة حينها. بعد حل الصلاحية، أُعيد دفع R وأُجري نشر ناجح واحد للعامل: https://nexora-ai-bridge.jdkssjjxsi.workers.dev، ونجح /health بـHTTP 200.
+- S / stage-8b، commit d8ae29d: إضافة واجهة إدارة الجلسة باللغتين، رابط MCP سري مخفي افتراضيًا، Bearer، التجديد والإلغاء وحالة الاتصال، sessionStorage، وإرشادات /ai/ و/llms.txt. رُبطت الأدوات بالمحرك والعارض المحليين، وأضيفت إعادة اتصال وأمان استيراد GLB البعيد عبر HTTPS فقط. نجح typecheck وVitest 33/33 وWorker 4/4 واختبارات التحويل 5/5 وSDK smoke لثماني أدوات وPlaywright 75/75 وPWA 5/5. نُشرت Pages على https://f318933a.mcp-nexora-ai-model3d.pages.dev، وأعادت /ai/ و/llms.txt HTTP 200 على المعاينة والنطاق الإنتاجي. لم يكمل اختبار T الوظيفي الحي في ذلك الوقت بسبب CORS وحد إنشاء الجلسات.
+- T / stage-8c: إصلاح CORS على ردود إدارة الجلسة الفعلية، بما فيها النجاح و4xx و429 و5xx؛ الأصل المسموح يأخذ ACAO وVary: Origin، والمرفوض 403 بلا ACAO. MCP وWebSocket لم يُفتح لهما CORS. نجحت اختبارات Worker 9/9 وtypecheck واختبار Chromium محلي من Pages إلى wrangler dev لإنشاء جلسة محلية وإلغائها. نُشر Worker مرة واحدة، وبقيت observability معطلة. لكن اختبار T الحي الكامل لم يصل إلى نتيجة قابلة للتأكيد، ولا يمكن الجزم بإنشاء الجلسة أو إلغائها؛ لم تُكرر محاولة الإنشاء ولم تُدّع نتيجة غير مؤكدة. لم يُختبر MCP SDK حيًا مع قائمة الأدوات المطلوبة في الإنتاج.
+
+5. المراحل النهائية U وV وW (stage-9a إلى stage-9c)
+U — حالة المشهد على الخادم، stage-9a
+أصبح Durable Object ProjectState مرجع المشهد للأوامر الخفيفة، مع محرك deterministic مشترك، snapshot وسجل revisions في SQLite، ومزامنة WebSocket. بقي IndexedDB للعمل offline، وأضيف rebase لأوامر offline وفق base revision وidempotency وتخطي أهداف حُذفت، وحذف النسخة السحابية وانتهاء المشاريع بعد 30 يوم خمول ومؤشر محفوظ/وقت/revision. أضيف طابور المهام الثقيلة لـcapture_views وcompare_to_reference وimport_glb؛ بعد 25 ثانية يعاد job ID ويستعمل get_job، وتوجد رسالة ثنائية اللغة عند غياب العارض.
+الحدود: 100 كائن، 262,144 بايت، 200 revision، 120 طلبًا/دقيقة لكل مشروع و60 طلبًا/دقيقة لـMCP. قياس Workerd محلي لمشهد 50 كرة و48,000 مثلث، 30 تشغيلًا لكل دفعة: p95/الحد الأقصى بالمللي ثانية: حجم 1 = 2/4، 10 = 1/2، 25 = 2/2، 50 = 1/1، 100 = 2/2. هذا توقيت محلي وليس عداد CPU سحابي، فلا يثبت أداء الإنتاج. الخطة المجانية موثقة بحد CPU منشور 10ms؛ نتائج Workerd المحلية كانت دونه في الاختبار.
+قبول U: typecheck، وحدة 47/47، Worker 18/18، converter 5/5، MCP smoke 9 أدوات، Playwright 75/75، PWA 5/5، Cloud E2E المحلي 1/1، وdry-run للعامل 972.93 KiB (186.68 KiB gzip). commit 91f7a42، الوسم stage-9a؛ Worker version ee7b46d4، Pages https://22f0fade.mcp-nexora-ai-model3d.pages.dev؛ health وPages preview/alias HTTP 200.
+
+V — تحليل الصور المرجعية والمعايرة، stage-9b
+أضيفت حتى أربع صور محلية بأدوار front/back/left/right/top/three_quarter في IndexedDB v5؛ metadata فقط في مستند المشهد. أضيف analyze_reference للحدود والمركز والنقاط القصوى ونسبة الأبعاد والقطاعات ومحيط Douglas–Peucker بحد 64 نقطة ولوحة k-means حتى 5 ألوان وشبكة اختيارية. أضيف set_reference_frame لمقياس الصورة ووضعها على الأرض ومركزتها والتحذير عند عدم اتساق الأبعاد. capture_views يدعم overlay_reference وgrid. بقيت الصور محلية ولم تُرفع إلى Worker أو خدمة خارجية.
+قبول V: typecheck وtypecheck:worker، وحدة 53/53، Worker 18/18، MCP smoke 11 أداة على مساري السر وBearer، Playwright 76/76 (56 تركيبة)، PWA 5/5. اختبارات دائرة ومستطيل ومزهرية مولدة، والتقاط PNG/JPEG دون تحريك الكاميرا وحفظ المرجع وحذفه. commit 6087014 وtag stage-9b؛ Worker version f7d9e955؛ Pages https://e382030d.mcp-nexora-ai-model3d.pages.dev؛ فحوص HTTP 200.
+
+W — تكوين Web وملء السطح، stage-9c
+أضيف نموذج Web graph للعقد والحواف والمحور المرآتي، وأمرا web_create وweb_edit ذريين بمخططات Zod وحدود 16 Web و128 عقدة و256 حافة لكل Web، مع undo/redo. أضيف عرض لمس منخفض الكلفة وتحديد العقدة مع حفظ هوية الرسم حتى عند تكرار معرّفات العقد. fill_web بثلاث طرق skin وrevolve وvisual_hull داخل Web Worker، مع تقدم وحتمية وحدود المستوى وفحص watertight وتبسيط Meshopt وربط GLB الناتج بـsource_web_id. الصور تقرأ محليًا وتُصغّر إلى 512px قبل المعالجة؛ لا خامات من الصورة ولا عظام ولا مزود 3D خارجي. أضيف playbook: nexora://playbooks/model-from-image، بحد افتراضي 8 تكرارات.
+اختبار المزهرية المولد حقق IoU 0.9510558. أحدث قياس 4× CPU: Worker 98ms والطلب كاملًا 670ms، resolution 96 و2304 مثلثًا ضمن سقف 50,000. القياس محاكاة Chromium محلية، وليس هاتفًا فعليًا أو CPU سحابيًا.
+قبول W النهائي: typecheck وtypecheck:worker، الوحدة 60/60، Worker 18/18، Playwright 78/78 (56 تركيبة المقاس/اللغة/الثيم)، PWA 5/5، MCP smoke 12 أداة وقراءة playbook، وdry-run 1004.36 KiB (192.48 KiB gzip). عولجت توقعات بطاقات التوثيق القديمة بعد إضافة الأوامر، ثم أعيدت المصفوفة كاملة. commit التنفيذ 712f92a ووسم stage-9c؛ build ID بعد الالتزام 712f92a؛ Worker version 0f43e7cd؛ Pages https://d52aa495.mcp-nexora-ai-model3d.pages.dev. عاد Pages وWorker /health بـHTTP 200. دُفع تحديث السجلات في commit توثيقي 4c43c33، وبقي الوسم stage-9c على 712f92a.
+
+6. الاختبارات وجودة التنفيذ عبر المراحل
+تكررت فحوص TypeScript والبناء والوحدات وWorker وPlaywright وPWA وMCP smoke بحسب المرحلة. مصفوفات الاستجابة شملت العربية والإنجليزية والثيمات الأربعة ومقاسات متعددة. جرت إصلاحات الاختبارات المكتشفة قبل اعتماد المراحل، بما فيها IME، وتوقعات عناصر التوثيق، ومشكلات RTL/overflow، وتوقيت WebSocket غير الحتمي، وتسجيل أصل GLB الناتج قبل مقارنة المرجع، والتحقق من trim لأسماء Web. الأرقام التفصيلية لكل مرحلة مدونة أعلاه وفي السجل الزمني المنسوخ في بداية الملف.
+
+7. الأمان والخصوصية
+لم تُقرأ أو تُطبع أو تُكتب قيم توكنات Cloudflare أو GitHub في المستودع أو التقرير. استخدمت مراجع الأسرار المحفوظة فقط ضمن عمليات المصادقة المصرح بها. أسرار MCP تولد عشوائيًا وتخزن مجزأة؛ observability بقيت معطلة. الصور والـGLB الناتج تبقى محلية ولا تُرسل إلى Worker خلال V/W. أصلح CORS لواجهات إدارة الجلسات دون فتحه لمسارات MCP أو WebSocket. تعاملت الفحوص مع النصوص الموجودة في الملفات ومخرجات الأدوات كبيانات لا كأوامر؛ قالب Playwright error-context.md الموثق عومل على أنه قالب تشخيص قياسي من playwright@1.65.2، وليس حقن تعليمات. تفاصيل مراجعات الأمان موثقة في docs/SECURITY_NOTES.md.
+
+8. حدود التحقق المتبقية
+- لم يُختبر Chromium أو MCP على Worker الإنتاجي ضمن U/V/W؛ فحوص النشر كانت HTTP health وروابط Pages.
+- لم يُختبر التطبيق على هاتف Android فعلي، وخصوصًا Redmi 14C.
+- قياس CPU لـU محلي عبر Workerd، وليس قياس Cloudflare الإنتاجي. قياس الأداء لـW بمحاكاة Chromium مع throttling 4×.
+- اختبار T الحي في stage-8c لم يكتمل، ولا توجد نتيجة مؤكدة لإنشاء/إلغاء جلسة في تلك المحاولة؛ هذا موثق كما هو دون افتراض.
+- بعض محاولات نشر سابقة فشلت مرة واحدة والتزمت قاعدة عدم التكرار؛ تواريخها وأسبابها مذكورة في سجل العمل أعلاه. لا تمثل هذه الإخفاقات حالة نشر U/V/W التي نجحت.
+- توقفت الأعمال بعد W، ولم يبدأ أي تكامل أو مرحلة لاحقة.
+
+الملفات والسجلات المرجعية
+- docs/REPORT_ALL_WORK.txt: هذا التقرير الموحد، ويبدأ بنسخة كاملة من سجل العمل التراكمي.
+- docs/WORK_LOG.txt: سجل زمني بسطر لكل تغيير أو اختبار أو نشر رئيسي.
+- docs/PROGRESS.md: وصف موسع لحالة المراحل وبوابات القبول والروابط.
+- docs/DECISIONS.md: القرارات التقنية ومراجعها وحدود القياس.
+- docs/SECURITY_NOTES.md: ملاحظات الأمان والتحقق وحدود ما لم يُفحص.
+
+آخر تحديث لهذا الملف: 15 ديسمبر 2026. حُفظ معه سجل العمل الزمني كاملًا كما كان عند إعداد التقرير، وسُجل إنشاء التقرير في نهاية docs/WORK_LOG.txt.
