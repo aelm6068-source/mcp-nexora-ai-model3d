@@ -42,5 +42,9 @@
   "import_glb": {
     "title": "Import GLB / استيراد GLB",
     "description": "Fetch an HTTPS GLB URL in the open browser, analyze it against the active project limits, store its asset locally, and add it through the active engine. / اجلب GLB عبر HTTPS في المتصفح المفتوح، وحلّله وفق حدود المشروع، واحفظ الأصل محليًا وأضفه عبر المحرك النشط."
+  },
+  "fill_web": {
+    "title": "Fill Web / ملء الشبكة",
+    "description": "Generate a deterministic watertight mesh from a Web graph in a local Web Worker, enforce level-specific voxel and triangle budgets, store the GLB locally, and link it to source_web_id. / ولّد مجسمًا محكمًا حتميًا من Web داخل Worker محلي، وفرض حدود المستوى للـvoxels والمثلثات، واحفظ GLB محليًا واربطه بـsource_web_id."
   }
 }

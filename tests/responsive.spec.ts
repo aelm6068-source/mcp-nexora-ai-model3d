@@ -204,7 +204,7 @@ for (const viewport of viewports) {
 
           await page.goto("/#/docs");
           await expect(page.locator(".screen-command-docs")).toBeVisible();
-          await expect(page.locator(".command-doc-card")).toHaveCount(13);
+          await expect(page.locator(".command-doc-card")).toHaveCount(15);
           await expect(page.locator(".command-docs-title")).toHaveText(locale === "ar" ? "توثيق محرك الأوامر" : "Command engine documentation");
           await expectNoHorizontalPageOverflow(page);
           await expectContainedLayout(page);

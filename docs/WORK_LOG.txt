@@ -150,3 +150,14 @@
 2026-12-15 | stage-9b V tests | نجح typecheck وtypecheck:worker، وVitest ‏53/53، وWorker ‏18/18، وMCP SDK smoke ‏11 أداة على مساري المصادقة محليًا، وPlaywright ‏76/76 (56 تركيبة مقاس × لغة × ثيم)، وPWA ‏5/5. الاختبار `capture_views exports PNG and JPEG offscreen without moving the user camera; reference images persist and delete locally` نجح 1/1 مع نقر فعلي على القائمة.
 2026-12-15 | stage-9b V commit/push | ثبتت V في commit 6087014 والوسم stage-9b، ودُفع main والوسم إلى المستودع المصرح؛ ظهر build ID 6087014 بعد إعادة البناء.
 2026-12-15 | stage-9b V deploy | نجح Worker مرة واحدة بالإصدار f7d9e955-98fc-436f-88c2-98e23e1b17d0، ونجحت Pages مرة واحدة على https://e382030d.mcp-nexora-ai-model3d.pages.dev وalias preview؛ جميع فحوص HTTP أعادت 200 وتأكد build ID في الحزمة. لم يُجر Chromium أو MCP على الإنتاج.
+
+2026-12-15 | stage-9c W engine | أضفت Web graphs للعقد والروابط والمرآة ومخططات Zod وweb_create/web_edit atomic مع التراجع والإعادة وحدود 16 رسمًا و128 عقدة و256 حافة.
+2026-12-15 | stage-9c W viewport | أضفت عقدًا وروابط منخفضة الكلفة في العارض وتحديد لمس يحفظ webId/nodeId حتى عند تكرار معرّف العقدة بين رسوم Web.
+2026-12-15 | stage-9c W fill | أضفت skin وrevolve وvisual_hull داخل Web Worker، Surface Nets وتبسيط Meshopt والتحقق watertight ومثلثات المستوى؛ يخزن GLB محليًا مع source_web_id وبيانات إعادة الملء ويستبدل fill السابق.
+2026-12-15 | stage-9c W MCP/playbook | أضفت fill_web إلى MCP والجسر والمخططات والتوثيق، ومورد nexora://playbooks/model-from-image بحد 8 تكرارات افتراضيًا؛ حدّثت MCP smoke ليتحقق من 12 أداة وقراءة مورد playbook.
+2026-12-15 | stage-9c W acceptance | نجحت unit 60/60 وWorker 18/18 وPlaywright 78/78 وPWA 5/5؛ صُحح توقع بطاقات التوثيق في استجابة/PWA من 13 إلى 15. نجحت typecheck وtypecheck:worker وworker:smoke (12 أداة على المسارين) وworker dry-run 1004.36 KiB/192.48 KiB gzip وبناء الإنتاج.
+2026-12-15 | stage-9c W E2E metrics | مزهرية مولدة برمجيًا: IoU 0.9510558؛ CPU throttling 4×: Worker 80ms، إجمالي 436ms، resolution 96، و2304 مثلثات من حد 50,000. القياس محاكاة Chromium محلية.
+2026-12-15 | stage-9c W precommit | build ID قبل الالتزام 4aeb1b6؛ المساحة 24GB (67%) وinodes المتاحة 1,133,010 (40%). لم تُدرج ملفات pnpm المولدة غير المرتبطة بمشروع npm.
+2026-12-15 | stage-9c W records | حدّثت PROGRESS.md وWORK_LOG.txt وDECISIONS.md وSECURITY_NOTES.md؛ commit/tag/push والبناء بعد الالتزام ونشر Worker وPages لم ينفذ بعد.
+2026-12-15 | stage-9c W final hardening | شددت Zod بحيث تُرفض أسماء Web المكوّنة من مسافات قبل التنفيذ بدل رمي استثناء أثناء إنشاء الرسم؛ أضيفت الحالة إلى اختبار Web Engine ونجحت الوحدة 60/60 وtypecheck.
+2026-12-15 | stage-9c W final rerun | بعد إصلاح trim لاسم Web، نجحت الوحدة 60/60 وWorker 18/18 وPlaywright 78/78 وPWA 5/5؛ IoU 0.9510558، وقياس 4× CPU: Worker 98ms، إجمالي 670ms، resolution 96، 2304 مثلثات.

@@ -1,4 +1,4 @@
-import type { CaptureViewAngle, SceneObjectData, Transform } from "./engine/schemas";
+import type { CaptureViewAngle, SceneObjectData, Transform, WebGraph } from "./engine/schemas";
 
 export type EditorTool = "select" | "move" | "rotate" | "scale";
 
@@ -20,6 +20,7 @@ export interface DesignReferenceFrame {
 
 export interface DesignViewportBridge {
   objects: readonly SceneObjectData[];
+  webs?: readonly WebGraph[];
   assets: ReadonlyMap<string, Blob>;
   selectedId: string | null;
   hiddenIds: ReadonlySet<string>;
@@ -29,5 +30,8 @@ export interface DesignViewportBridge {
   referenceOpacity?: number;
   tool: EditorTool;
   onSelect: (id: string | null) => void;
+  selectedWebId?: string | null;
+  selectedWebNodeId?: string | null;
+  onSelectWebNode?: (webId: string | null, nodeId: string | null) => void;
   onTransformCommit: (id: string, transform: Transform) => void;
 }

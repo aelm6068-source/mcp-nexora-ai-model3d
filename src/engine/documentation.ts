@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { addPrimitiveSchema, batchCommandSchema, captureViewsSchema, compareToReferenceSchema, deleteSchema, duplicateSchema, exportSchema, importGlbSchema, mcpAnalyzeReferenceSchema, mcpSetReferenceFrameSchema, renameSchema, setMaterialSchema, setReferenceFrameSchema, setReferenceImageSchema, setTransformSchema } from "./schemas";
+import { addPrimitiveSchema, batchCommandSchema, captureViewsSchema, compareToReferenceSchema, deleteSchema, duplicateSchema, exportSchema, importGlbSchema, mcpAnalyzeReferenceSchema, mcpFillWebSchema, mcpSetReferenceFrameSchema, renameSchema, setMaterialSchema, setReferenceFrameSchema, setReferenceImageSchema, setTransformSchema, webCreateSchema, webEditSchema } from "./schemas";
 import type { ExecutionMode } from "./engine";
 
 interface CommandDefinition {
@@ -71,6 +71,18 @@ const definitions: readonly CommandDefinition[] = [
     example: { command: "set_reference_image", view: "front", file_name: "front.png", width: 1024, height: 768, saved_at: "2026-12-15T00:00:00.000Z" },
   },
   {
+    name: "web_create",
+    description: { ar: "إنشاء رسم Web فارغ يحفظ العقد والروابط وإعداد المرآة داخل المشهد.", en: "Create an empty Web graph stored in the scene with nodes, edges, and mirror settings." },
+    schema: webCreateSchema,
+    example: { command: "web_create", id: "vase-web", name: "Vase Web" },
+  },
+  {
+    name: "web_edit",
+    description: { ar: "تطبيق عمليات عقد وروابط ومرآة Web كوحدة ذرية قابلة للتراجع والإعادة.", en: "Apply node, edge, and mirror edits to a Web graph atomically with undo and redo." },
+    schema: webEditSchema,
+    example: { command: "web_edit", web_id: "vase-web", operations: [{ op: "add_nodes", nodes: [{ id: "base", pos: [0, 0, 0], radius: 0.25, tag: "base" }] }, { op: "mirror", axis: "x", enabled: true, tolerance: 0.03 }] },
+  },
+  {
     name: "compare_to_reference",
     description: { ar: "يقارن silhouette المشهد أو مجسم محدد بصورة المرجع المحلية المخزنة؛ يستخدم alpha أو يفصل خلفية لون الحواف بحد RGB من 0 إلى 128، ويعيد IoU من 0 إلى 1 ونسب الأبعاد وصورة فرق (أحمر للناقص وأزرق للزائد). لا يقيس الألوان أو التفاصيل الداخلية، ويمكنه البحث عن أفضل زاوية من الست.", en: "Compare a scene or selected object's silhouette with the locally stored reference image; use alpha or edge-color background separation with an RGB tolerance from 0 to 128, and return IoU from 0 to 1, aspect ratios, and a difference image (red missing, blue extra). It does not measure color or internal detail and can search all six views." },
     schema: compareToReferenceSchema,
@@ -117,6 +129,12 @@ export function getToolDocumentation(): GeneratedToolDocumentation[] {
       example: { view: "front", height_m: 1.8, anchor: "bottom", tolerance: 0.15 },
     },
     {
+      name: "fill_web",
+      description: { ar: "إنشاء سطح محكم من Web عبر Worker محلي؛ يفرض حدود الدقة والمثلثات ويعيد ربط الناتج بـsource_web_id.", en: "Generate a watertight surface from a Web graph in a local Worker; enforce resolution and triangle limits and link the result to source_web_id." },
+      schema: z.toJSONSchema(mcpFillWebSchema, { target: "draft-2020-12" }) as Record<string, unknown>,
+      example: { web_id: "vase-web", mode: "skin", resolution: 24, smooth: 0.15 },
+    },
+    {
       name: "analyze_reference",
       description: { ar: "تحليل صورة المرجع للزاوية المحددة مع عدد مقاطع أفقي ورأسي محدود، وإرجاع شبكة اختيارية؛ لا يرفع image bytes إلى حالة المشهد.", en: "Analyze the reference for a selected view with bounded horizontal and vertical segments, optionally returning a grid; image bytes are not persisted in scene state." },
       schema: z.toJSONSchema(mcpAnalyzeReferenceSchema, { target: "draft-2020-12" }) as Record<string, unknown>,
@@ -137,6 +155,6 @@ export function getEnvironmentFunctionDocumentation(): EnvironmentFunctionDocume
     name: "get_environment",
     signature: "get_environment(engineOrScene, mode = \"local\")",
     modes: ["local", "guest", "mcp"],
-    returns: ["level", "limits", "counters", "availableCommands", "availableTools", "exportCapabilities", "mode"],
+        returns: ["level", "limits", "counters", "availableCommands", "availableTools", "exportCapabilities", "webFillLimits", "mode"],
   };
 }

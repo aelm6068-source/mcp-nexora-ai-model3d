@@ -189,3 +189,33 @@ test("rendering buffer stays within 1280×720 landscape caps on a high-DPI table
     await context.close();
   }
 });
+
+test("touch selection keeps the owning Web identity when node ids are shared", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  try {
+    await openDesign(page);
+    await page.locator('[data-action="toggle-more-tools"]').click();
+    await page.locator('[data-action="open-command-console"]').click();
+    await expect(page.locator(".command-console-panel")).toBeVisible();
+    const run = async (command: unknown) => {
+      await page.locator("#command-json").fill(JSON.stringify(command));
+      await page.locator('#command-console-form button[type="submit"]').click();
+      await expect(page.locator(".command-console-feedback")).toContainText(/Command completed|تم تنفيذ الأمر/);
+    };
+    await run({ command: "web_create", id: "offscreen-web", name: "Offscreen Web" });
+    await run({ command: "web_edit", web_id: "offscreen-web", operations: [{ op: "add_nodes", nodes: [{ id: "shared-node", pos: [100, 0, 0], radius: 0.5, tag: "offscreen" }] }] });
+    await run({ command: "web_create", id: "visible-web", name: "Visible Web" });
+    await run({ command: "web_edit", web_id: "visible-web", operations: [{ op: "add_nodes", nodes: [{ id: "shared-node", pos: [0, 0, 0], radius: 0.5, tag: "visible" }] }] });
+    await page.locator('[data-action="close-command-console"]').click();
+
+    const canvas = page.locator(".viewport-host canvas");
+    const bounds = await canvas.boundingBox();
+    expect(bounds).not.toBeNull();
+    await page.touchscreen.tap(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
+    await expect(canvas).toHaveAttribute("data-selected-web-id", "visible-web");
+    await expect(canvas).toHaveAttribute("data-selected-web-node-id", "shared-node");
+  } finally {
+    await context.close();
+  }
+});

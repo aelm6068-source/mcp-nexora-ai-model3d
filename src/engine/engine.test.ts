@@ -192,7 +192,7 @@ describe("CommandEngine", () => {
 
   it("generates strict JSON Schema directly from the validated command schemas", () => {
     const docs = getCommandDocumentation();
-    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "import_glb", "capture_views", "set_reference_frame", "set_reference_image", "compare_to_reference", "export", "batch"]);
+    expect(docs.map((item) => item.name)).toEqual(["add_primitive", "set_transform", "set_material", "rename", "duplicate", "delete", "import_glb", "capture_views", "set_reference_frame", "set_reference_image", "web_create", "web_edit", "compare_to_reference", "export", "batch"]);
     const addSchema = docs[0]?.schema;
     expect(addSchema?.type).toBe("object");
     expect(addSchema?.additionalProperties).toBe(false);
@@ -287,8 +287,8 @@ describe("CommandEngine", () => {
     expect(mcpAnalyzeReferenceSchema.safeParse({ view: "front", horizontal_segments: 65 }).success).toBe(false);
     const engine = new CommandEngine();
     expect(engine.getEnvironment().availableCommands).toContain("set_reference_frame");
-    expect(engine.getEnvironment().availableTools).toEqual(["analyze_reference", "set_reference_frame"]);
-    expect(getToolDocumentation().map((tool) => tool.name)).toEqual(["set_reference_frame", "analyze_reference"]);
+    expect(engine.getEnvironment().availableTools).toEqual(["analyze_reference", "set_reference_frame", "fill_web"]);
+    expect(getToolDocumentation().map((tool) => tool.name)).toEqual(["set_reference_frame", "fill_web", "analyze_reference"]);
     expect(getToolDocumentation().every((tool) => Boolean(tool.description.ar && tool.description.en && tool.example))).toBe(true);
   });
 });

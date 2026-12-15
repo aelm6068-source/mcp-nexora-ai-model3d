@@ -175,6 +175,8 @@ class DesignViewport {
   private fxaaPass: ShaderPass | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private readonly meshes = new Map<string, THREE.Object3D>();
+  private readonly webGroups = new Map<string, { group: THREE.Group; key: string }>();
+  private readonly webNodeMeshes = new Map<string, THREE.Mesh>();
   private readonly referenceLayers = new Map<CaptureViewAngle, { image: DesignReferenceImage; frame: DesignReferenceFrame; object: THREE.Mesh; objectUrl: string; token: number }>();
   private readonly referenceTextureLoads = new Map<CaptureViewAngle, Promise<void>>();
   private referenceLoadToken = 0;
@@ -226,7 +228,12 @@ class DesignViewport {
       -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(Array.from(this.meshes.values()).filter((mesh) => mesh.visible), true);
+    const hits = this.raycaster.intersectObjects([...Array.from(this.meshes.values()), ...Array.from(this.webNodeMeshes.values())].filter((mesh) => mesh.visible), true);
+    const webHit = hits.find((hit) => typeof hit.object.userData["webNodeId"] === "string");
+    if (webHit) {
+      this.bridge.onSelectWebNode?.(String(webHit.object.userData["webId"]), String(webHit.object.userData["webNodeId"]));
+      return;
+    }
     let hitObject: THREE.Object3D | null = hits[0]?.object ?? null;
     while (hitObject && typeof hitObject.userData["objectId"] !== "string") hitObject = hitObject.parent;
     const id = hitObject?.userData["objectId"];
@@ -303,6 +310,8 @@ class DesignViewport {
     }
     for (const mesh of this.meshes.values()) this.disposeObject(mesh);
     this.meshes.clear();
+    for (const { group } of this.webGroups.values()) { this.scene?.remove(group); this.disposeObject(group); }
+    this.webGroups.clear(); this.webNodeMeshes.clear();
     this.disposeReferenceLayers();
     this.pendingAssetLoads.clear();
     this.composer?.dispose();
@@ -499,12 +508,21 @@ class DesignViewport {
     }
   }
 
+  private async waitForObjectMesh(objectId: string): Promise<void> {
+    const deadline = performance.now() + 30_000;
+    while (this.pendingAssetLoads.has(objectId)) {
+      if (performance.now() >= deadline) throw new Error("Timed out waiting for the imported model to finish loading.");
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
+    }
+    if (!this.meshes.has(objectId)) throw new Error(`Object "${objectId}" is not available in the viewport.`);
+  }
+
   async compareToReference(request: CompareToReferenceCommand, referenceBlob: Blob): Promise<ReferenceComparisonResult> {
     const renderer = this.renderer;
     if (!renderer || !this.scene || !this.camera || this.contextLost) throw new Error("The 3D renderer is not ready for comparison.");
     if (this.captureInProgress) throw new Error("Another off-screen render is already in progress.");
-    if (request.object_id && this.pendingAssetLoads.has(request.object_id)) throw new Error("Wait for the selected GLB model to finish loading before comparison.");
-    if (!request.object_id && this.pendingAssetLoads.size > 0) throw new Error("Wait for imported GLB models to finish loading before comparison.");
+    if (request.object_id) await this.waitForObjectMesh(request.object_id);
+    else if (this.pendingAssetLoads.size > 0) await Promise.all([...this.pendingAssetLoads.keys()].map((id) => this.waitForObjectMesh(id)));
 
     const selected = request.object_id ? this.meshes.get(request.object_id) : undefined;
     if (request.object_id && !selected) throw new Error(`Object "${request.object_id}" is not available in the viewport.`);
@@ -835,7 +853,55 @@ class DesignViewport {
       }
     }
     if (bridge.selectedId && bridge.hiddenIds.has(bridge.selectedId)) bridge.onSelect(null);
+    this.syncWebGraphs();
     this.syncReferenceLayers();
+  }
+
+  private syncWebGraphs(): void {
+    const scene = this.scene; const bridge = this.bridge;
+    if (!scene || !bridge) return;
+    const webs = bridge.webs ?? [];
+    const wanted = new Set(webs.map((web) => web.id));
+    for (const [id, entry] of this.webGroups) if (!wanted.has(id)) { scene.remove(entry.group); this.disposeObject(entry.group); this.webGroups.delete(id); }
+    this.webNodeMeshes.clear();
+    for (const web of webs) {
+      const key = JSON.stringify(web); const old = this.webGroups.get(web.id);
+      if (old?.key === key) {
+        old.group.traverse((object) => {
+          if (!(object as THREE.Mesh).isMesh || typeof object.userData["webNodeId"] !== "string") return;
+          const material = (object as THREE.Mesh).material;
+          if (material instanceof THREE.MeshStandardMaterial) material.color.set(object.userData["webNodeId"] === bridge.selectedWebNodeId && object.userData["webId"] === web.id ? 0xffbd59 : 0x80a9ff);
+          this.webNodeMeshes.set(`${web.id}:${String(object.userData["webNodeId"])}`, object as THREE.Mesh);
+        });
+        continue;
+      }
+      if (old) { scene.remove(old.group); this.disposeObject(old.group); }
+      const group = new THREE.Group(); group.name = `Web ${web.name}`; group.userData["webId"] = web.id;
+      const nodeById = new Map(web.nodes.map((node) => [node.id, node]));
+      const linePoints: THREE.Vector3[] = [];
+      for (const edge of web.edges) {
+        const a = nodeById.get(edge.a); const b = nodeById.get(edge.b);
+        if (a && b) { linePoints.push(new THREE.Vector3(...a.pos), new THREE.Vector3(...b.pos)); }
+      }
+      if (linePoints.length) {
+        const geometry = new THREE.BufferGeometry().setFromPoints(linePoints);
+        const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: 0x73839c, transparent: true, opacity: 0.8, depthWrite: false }));
+        lines.name = `Web edges ${web.id}`; group.add(lines);
+      }
+      for (const node of web.nodes) {
+        const selected = node.id === bridge.selectedWebNodeId && web.id === bridge.selectedWebId;
+        const radius = Math.max(0.025, Math.min(0.085, node.radius * 0.16));
+        const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius, 8, 6), new THREE.MeshStandardMaterial({ color: selected ? 0xffbd59 : 0x80a9ff, roughness: 0.8, metalness: 0, depthWrite: true }));
+        sphere.position.set(...node.pos); sphere.name = `Web node ${node.tag || node.id}`;
+        sphere.userData["webId"] = web.id; sphere.userData["webNodeId"] = node.id;
+        group.add(sphere); this.webNodeMeshes.set(`${web.id}:${node.id}`, sphere);
+      }
+      scene.add(group); this.webGroups.set(web.id, { group, key });
+    }
+    if (this.canvas) {
+      this.canvas.dataset.selectedWebId = bridge.selectedWebId ?? "";
+      this.canvas.dataset.selectedWebNodeId = bridge.selectedWebNodeId ?? "";
+    }
   }
 
   private syncReferenceLayers(): void {

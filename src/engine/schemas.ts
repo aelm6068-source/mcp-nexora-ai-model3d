@@ -46,6 +46,10 @@ export const importedObjectSchema = z.strictObject({
   optimizedFileSizeBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   imageCount: z.number().int().nonnegative().max(100_000),
   missingMaterialCount: z.number().int().nonnegative().max(100_000),
+  source_web_id: objectIdSchema.optional(),
+  fill_mode: z.enum(["skin", "revolve", "visual_hull"]).optional(),
+  fill_resolution: z.number().int().min(8).max(128).optional(),
+  fill_smooth: z.number().finite().min(0).max(1).optional(),
 });
 
 export const sceneObjectSchema = z.discriminatedUnion("primitive", [primitiveObjectSchema, importedObjectSchema]);
@@ -113,6 +117,10 @@ export const importGlbSchema = z.strictObject({
   missingMaterialCount: z.number().int().nonnegative().max(100_000),
   optimize: z.enum(["auto", "off"]),
   maxDimensionMeters: z.number().finite().min(0.1).max(100),
+  source_web_id: objectIdSchema.optional(),
+  fill_mode: z.enum(["skin", "revolve", "visual_hull"]).optional(),
+  fill_resolution: z.number().int().min(8).max(128).optional(),
+  fill_smooth: z.number().finite().min(0).max(1).optional(),
 });
 
 export const captureViewAngles = ["front", "back", "left", "right", "top", "three_quarter"] as const;
@@ -131,9 +139,63 @@ export const referenceImageSchema = z.strictObject({
   height: z.number().int().min(1).max(4_096),
   saved_at: z.string().min(1).max(100),
 });
+const webIdSchema = z.string().min(1).max(80);
+export const webNodeSchema = z.strictObject({
+  id: objectIdSchema,
+  pos: vector3Schema,
+  radius: z.number().finite().min(0.01).max(10),
+  tag: z.string().max(80).default(""),
+  mirrorOf: objectIdSchema.optional(),
+});
+export const webEdgeSchema = z.strictObject({ a: objectIdSchema, b: objectIdSchema }).refine((edge) => edge.a !== edge.b, "A Web edge must connect two different nodes.");
+export const webMirrorSchema = z.strictObject({
+  enabled: z.boolean().default(false),
+  axis: z.enum(["x", "y", "z"]).default("x"),
+  tolerance: z.number().finite().min(0).max(10).default(0.05),
+});
+export const webGraphSchema = z.strictObject({
+  id: webIdSchema,
+  name: z.string().trim().min(1).max(60).default("Web"),
+  nodes: z.array(webNodeSchema).max(128),
+  edges: z.array(webEdgeSchema).max(256),
+  mirror: webMirrorSchema,
+}).superRefine((web, context) => {
+  const ids = new Set<string>();
+  web.nodes.forEach((node, index) => {
+    if (ids.has(node.id)) context.addIssue({ code: "custom", path: ["nodes", index, "id"], message: "Web node ids must be unique." });
+    ids.add(node.id);
+  });
+  const edges = new Set<string>();
+  web.edges.forEach((edge, index) => {
+    if (!ids.has(edge.a) || !ids.has(edge.b)) context.addIssue({ code: "custom", path: ["edges", index], message: "Web edges must reference existing nodes." });
+    const key = [edge.a, edge.b].sort().join("\u0000");
+    if (edges.has(key)) context.addIssue({ code: "custom", path: ["edges", index], message: "Web edges must be unique." });
+    edges.add(key);
+  });
+});
+const webEditOperationSchema = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("add_nodes"), nodes: z.array(z.strictObject({ id: objectIdSchema, pos: vector3Schema, radius: z.number().finite().min(0.01).max(10), tag: z.string().max(80).default("") })).min(1).max(128) }),
+  z.strictObject({ op: z.literal("move_nodes"), nodes: z.array(z.strictObject({ id: objectIdSchema, pos: vector3Schema })).min(1).max(128) }),
+  z.strictObject({ op: z.literal("remove_nodes"), ids: z.array(objectIdSchema).min(1).max(128) }),
+  z.strictObject({ op: z.literal("connect"), a: objectIdSchema, b: objectIdSchema }),
+  z.strictObject({ op: z.literal("disconnect"), a: objectIdSchema, b: objectIdSchema }),
+  z.strictObject({ op: z.literal("set_radius"), id: objectIdSchema, radius: z.number().finite().min(0.01).max(10) }),
+  z.strictObject({ op: z.literal("mirror"), axis: z.enum(["x", "y", "z"]), enabled: z.boolean(), tolerance: z.number().finite().min(0).max(10).default(0.05) }),
+]);
+export const webCreateSchema = z.strictObject({ command: z.literal("web_create"), id: webIdSchema.optional(), name: z.string().trim().min(1).max(60).default("Web") });
+export const webEditSchema = z.strictObject({ command: z.literal("web_edit"), web_id: webIdSchema, operations: z.array(webEditOperationSchema).min(1).max(100) });
+export const mcpFillWebSchema = z.strictObject({
+  web_id: webIdSchema,
+  mode: z.enum(["skin", "revolve", "visual_hull"]).default("skin"),
+  resolution: z.number().int().min(8).max(128).default(24),
+  smooth: z.number().finite().min(0).max(1).default(0.15),
+});
+
+
 export const sceneStateSchema = z.strictObject({
   level: qualityLevelSchema,
   objects: z.array(sceneObjectSchema),
+  webs: z.array(webGraphSchema).max(16).default([]),
   referenceFrames: z.array(referenceFrameSchema).max(4).default([]).superRefine((frames, context) => {
     const seen = new Set<string>();
     frames.forEach((frame, index) => {
@@ -189,6 +251,7 @@ export const setReferenceImageSchema = z.strictObject({
   }
 });
 
+
 export const compareToReferenceSchema = z.strictObject({
   command: z.literal("compare_to_reference"),
   object_id: objectIdSchema.optional(),
@@ -215,6 +278,8 @@ export const batchableCommandSchema = z.discriminatedUnion("command", [
   deleteSchema,
   importGlbSchema,
   setReferenceImageSchema,
+  webCreateSchema,
+  webEditSchema,
 ]);
 
 export const singleCommandSchema = z.discriminatedUnion("command", [
@@ -230,6 +295,8 @@ export const singleCommandSchema = z.discriminatedUnion("command", [
   exportSchema,
   setReferenceFrameSchema,
   setReferenceImageSchema,
+  webCreateSchema,
+  webEditSchema,
 ]);
 
 export const batchCommandSchema = z.strictObject({
@@ -263,6 +330,8 @@ export const mcpAnalyzeReferenceSchema = z.strictObject({
   include_grid: z.boolean().default(false),
 });
 
+export const mcpFillWebInputSchema = mcpFillWebSchema;
+
 export const mcpCompareToReferenceSchema = compareToReferenceSchema.omit({ command: true }).strict();
 
 export const mcpImportGlbSchema = z.strictObject({
@@ -289,5 +358,9 @@ export type BatchCommand = z.infer<typeof batchCommandSchema>;
 export type EngineCommand = z.infer<typeof commandSchema>;
 export type ReferenceFrame = z.infer<typeof referenceFrameSchema>;
 export type ReferenceImage = z.infer<typeof referenceImageSchema>;
+export type WebNode = z.infer<typeof webNodeSchema>;
+export type WebEdge = z.infer<typeof webEdgeSchema>;
+export type WebGraph = z.infer<typeof webGraphSchema>;
+export type WebEditOperation = z.infer<typeof webEditOperationSchema>;
 export type SetReferenceFrameCommand = z.infer<typeof setReferenceFrameSchema>;
 export type SetReferenceImageCommand = z.infer<typeof setReferenceImageSchema>;

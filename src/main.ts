@@ -4,7 +4,9 @@ import { checkGlbFileSize, LEVEL_LIMITS, QUALITY_LEVELS, type QualityLevel } fro
 import { CommandEngine, type OperationResult } from "./engine/engine";
 import { hashSceneState } from "./engine/hash";
 import { analyzeReferencePixels, type ReferencePixelAnalysis } from "./engine/reference-analysis";
-import { captureViewAngles, captureViewsSchema, compareToReferenceSchema, executeCommandsInputSchema, mcpAnalyzeReferenceSchema, mcpCaptureViewsSchema, mcpCompareToReferenceSchema, mcpImportGlbSchema, mcpSetReferenceFrameSchema, type CaptureViewsCommand, type CompareToReferenceCommand, type Material, type Transform } from "./engine/schemas";
+import { captureViewAngles, captureViewsSchema, compareToReferenceSchema, executeCommandsInputSchema, mcpAnalyzeReferenceSchema, mcpCaptureViewsSchema, mcpCompareToReferenceSchema, mcpFillWebSchema, mcpImportGlbSchema, mcpSetReferenceFrameSchema, type CaptureViewsCommand, type CompareToReferenceCommand, type Material, type Transform } from "./engine/schemas";
+import { fillWebInWorker } from "./web-fill-client";
+import type { WebFillRequest, WebSilhouetteInput } from "./engine/web-fill";
 import type { DesignViewportBridge, EditorTool } from "./design-bridge";
 import { deleteOfflineCommand, deleteOfflineCommands, deleteStoredAsset, deleteStoredAssets, deleteStoredCloudProject, deleteStoredDesign, deleteStoredReference, enqueueOfflineCommand, readOfflineCommands, readStoredAssets, readStoredCloudProject, readStoredDesign, readStoredReferences, writeStoredAsset, writeStoredCloudProject, writeStoredDesign, writeStoredReference, type StoredCloudProject, type StoredDesign, type StoredGlbAsset, type StoredProjectMetadata, type StoredReferenceImage } from "./design-storage";
 import type { GlbPreparationResult } from "./glb-import";
@@ -974,6 +976,7 @@ let aiBridgeRevealLink = false;
 let aiBridgeRevealBearer = false;
 let aiBridgeNotice: BridgeCopyKey | null = null;
 let aiBridgeRequestCount = 0;
+let aiWebFillProgress: { phase: string; progress: number } | null = null;
 let aiBridgeAutoRenewing = false;
 let aiBridgeRenewTimer: number | null = null;
 let aiBridgeStatusTimer: number | null = null;
@@ -1036,6 +1039,7 @@ let activeInspectorTab: "scene" | "properties" = "scene";
 let activeDesignId: string | null = null;
 let activeEngine: CommandEngine | null = null;
 let selectedObjectId: string | null = null;
+let selectedWebNode: { webId: string; nodeId: string } | null = null;
 let hiddenObjectIds = new Set<string>();
 let activeTool: EditorTool = "select";
 let activityLog: Array<{ id: number; command: string; actor: "user" | "console" | "ai"; success: boolean }> = [];
@@ -1373,17 +1377,26 @@ function designBridge(): DesignViewportBridge {
   const scene = activeEngine?.getScene();
   return {
     objects: scene?.objects ?? [],
+    webs: scene?.webs ?? [],
     assets: new Map(storedGlbAssets.map((asset) => [asset.assetId, asset.optimized])),
     referenceImages: storedReferenceImages.map((reference) => ({ ...reference, view: reference.view ?? "front" })),
     referenceFrames: scene?.referenceFrames ?? [],
     referenceVisible: referenceOpen,
     referenceOpacity,
     selectedId: selectedObjectId,
+    selectedWebId: selectedWebNode?.webId ?? null,
+    selectedWebNodeId: selectedWebNode?.nodeId ?? null,
     hiddenIds: hiddenObjectIds,
     tool: activeTool,
     onSelect: (id) => {
       selectedObjectId = id;
+      selectedWebNode = null;
       if (id) activeInspectorTab = "properties";
+      render();
+    },
+    onSelectWebNode: (webId, nodeId) => {
+      selectedObjectId = null;
+      selectedWebNode = webId && nodeId ? { webId, nodeId } : null;
       render();
     },
     onTransformCommit: (id, transform) => {
@@ -3826,7 +3839,7 @@ function updateAiBridgeStatusDom(): void {
   const aiStatus = app?.querySelector<HTMLElement>("#ai-bridge-ai-status");
   if (aiStatus) aiStatus.textContent = aiBridgeRequestCount > 0 || aiBridgeStatus.aiActive ? bridgeT("bridgeAiActive") : bridgeT("bridgeAiIdle");
   const notice = app?.querySelector<HTMLElement>("#ai-bridge-notice");
-  if (notice) notice.textContent = aiBridgeNotice ? bridgeT(aiBridgeNotice) : aiBridgeAutoRenewing ? bridgeT("bridgeAutoRenewing") : "";
+  if (notice) notice.textContent = aiBridgeNotice ? bridgeT(aiBridgeNotice) : aiBridgeAutoRenewing ? bridgeT("bridgeAutoRenewing") : aiWebFillProgress ? `${activeLocale === "ar" ? "تكوين الشبكة" : "Web fill"}: ${Math.round(aiWebFillProgress.progress * 100)}%` : "";
   const activity = app?.querySelector<HTMLElement>("#ai-bridge-activity");
   if (activity) activity.innerHTML = renderAiBridgeActivity();
 }
@@ -4159,6 +4172,76 @@ async function handleAiBridgeRequest(request: BrowserRequest): Promise<unknown> 
   }
 }
 
+async function fillWebForAi(input: unknown, projectId: string, requestId: string): Promise<unknown> {
+  const parsed = mcpFillWebSchema.safeParse(input);
+  if (!parsed.success) throw new Error("Invalid fill_web parameters.");
+  const project = getProject(projectId);
+  if (!project || !activeEngine || activeDesignId !== projectId || designLoadInProgress === projectId) throw new Error("Active design is unavailable.");
+  const initialScene = activeEngine.getScene();
+  const web = initialScene.webs.find((item) => item.id === parsed.data.web_id);
+  if (!web) throw new Error(`Web "${parsed.data.web_id}" was not found.`);
+  const references: WebSilhouetteInput[] = [];
+  if (parsed.data.mode !== "skin") {
+    const images = await readStoredReferences(projectId);
+    const wanted = parsed.data.mode === "visual_hull" ? ["front", "left", "top"] : ["front"];
+    const frames = new Map(initialScene.referenceFrames.map((frame) => [frame.view, frame]));
+    for (const view of wanted) {
+      const image = images.find((item) => (item.view ?? "front") === view);
+      if (!image) continue;
+      const pixels = await decodeReferencePixels(image);
+      let width = pixels.width; let height = pixels.height; let rgba = pixels.data;
+      const scale = Math.min(1, 512 / Math.max(width, height));
+      if (scale < 1) {
+        const nextWidth = Math.max(1, Math.round(width * scale)); const nextHeight = Math.max(1, Math.round(height * scale));
+        const resized = new Uint8ClampedArray(nextWidth * nextHeight * 4);
+        for (let y = 0; y < nextHeight; y += 1) for (let x = 0; x < nextWidth; x += 1) {
+          const source = (Math.min(height - 1, Math.floor(y / scale)) * width + Math.min(width - 1, Math.floor(x / scale))) * 4;
+          resized.set(rgba.subarray(source, source + 4), (y * nextWidth + x) * 4);
+        }
+        width = nextWidth; height = nextHeight; rgba = resized;
+      }
+      const frame = frames.get(view as typeof captureViewAngles[number]);
+      references.push({ view: view as WebSilhouetteInput["view"], width, height, rgba, heightMeters: frame?.height_m ?? 2, anchor: frame?.anchor ?? "bottom" });
+    }
+  }
+  aiWebFillProgress = { phase: "sampling", progress: 0 }; updateAiBridgeStatusDom();
+  let prepared: GlbPreparationResult | null = null; let assetId = ""; let stored = false;
+  try {
+    const request: WebFillRequest = { web, mode: parsed.data.mode, resolution: parsed.data.resolution, smooth: parsed.data.smooth, level: project.level, references };
+    const fillStartedAt = performance.now();
+    const filled = await fillWebInWorker(request, (progress) => { aiWebFillProgress = progress; updateAiBridgeStatusDom(); });
+    const fillDurationMs = Math.round(performance.now() - fillStartedAt);
+    if (activeDesignId !== projectId || !activeEngine || JSON.stringify(activeEngine.getScene().webs.find((item) => item.id === web.id)) !== JSON.stringify(web)) throw new Error("The Web changed during fill; run fill_web again on the current graph.");
+    const blob = new Blob([filled.glb], { type: "model/gltf-binary" });
+    const viewport = await loadViewportModule(); const renderer = viewport.getDesignWebGLRenderer();
+    if (!renderer) throw new Error("The local renderer is unavailable.");
+    const importer = await import("./glb-import");
+    prepared = await importer.prepareGlbImport(blob, { level: project.level, currentSceneTriangles: activeEngine.getSummary().sceneTriangles, maxDimensionMeters: 2, optimize: "auto", renderer });
+    if (!prepared.accepted) throw new Error(prepared.rejectionReasons.join(" "));
+    assetId = `web-${requestId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 72) || crypto.randomUUID()}`;
+    const name = `${web.name} filled`.slice(0, 60); const fileName = `${name.replace(/[^\p{L}\p{N}_. -]+/gu, "_")}.glb`;
+    const asset: StoredGlbAsset = { projectId, assetId, fileName, sourceKind: "local", sourceLabel: `Generated from Web ${web.id}`, original: prepared.original, optimized: prepared.optimized, analysis: prepared.analysis, savedAt: new Date().toISOString() };
+    await writeStoredAsset(asset); stored = true;
+    const result = await runEditorCommand({ command: "import_glb", assetId, name, source: { kind: "local", fileName }, triangles: prepared.analysis.triangles, meshCount: prepared.analysis.meshes, fileSizeBytes: prepared.analysis.originalBytes, optimizedFileSizeBytes: prepared.analysis.optimizedBytes, imageCount: prepared.analysis.imageCount, missingMaterialCount: prepared.analysis.missingMaterialCount, optimize: "auto", maxDimensionMeters: 2, source_web_id: web.id, fill_mode: parsed.data.mode, fill_resolution: parsed.data.resolution, fill_smooth: parsed.data.smooth }, "ai", projectId, `web-fill-${requestId}`);
+    if (!result?.ok) throw new Error(result && "error" in result && result.error ? result.error.message : "The engine rejected the generated mesh.");
+    if (activeDesignId === projectId) {
+      storedGlbAssets = [...storedGlbAssets.filter((item) => item.assetId !== assetId), asset];
+      render();
+    }
+    return { filled: true, objectId: result.steps.at(-1)?.objectId, source_web_id: web.id, mode: parsed.data.mode, requestedResolution: parsed.data.resolution, fillDurationMs, ...filled.summary, importedTriangles: prepared.analysis.triangles, summary: result.summary };
+  } catch (error) {
+    if (stored && assetId) {
+      storedGlbAssets = storedGlbAssets.filter((item) => item.assetId !== assetId);
+      await deleteStoredAsset(projectId, assetId).catch(() => undefined);
+      if (activeDesignId === projectId) render();
+    }
+    throw error;
+  } finally {
+    if (prepared) (await import("./glb-import")).disposePreparedGlb(prepared);
+    aiWebFillProgress = null; updateAiBridgeStatusDom();
+  }
+}
+
 async function performAiBridgeRequest(request: BrowserRequest): Promise<unknown> {
   const route = getRoute();
   if (route.kind !== "design" || route.id !== activeDesignId || !activeEngine || !aiBridgeViewportReady || designLoadInProgress === activeDesignId || !activeDesignId) throw new Error("Open a fully loaded design first.");
@@ -4226,6 +4309,7 @@ async function performAiBridgeRequest(request: BrowserRequest): Promise<unknown>
         ...(input.data.include_grid ? { gridImageDataUrl: await makeReferenceGridImage(reference.blob) } : {}),
       };
     }
+    if (request.operation === "fill_web") return await fillWebForAi(request.input, projectId, request.requestId);
     if (request.operation === "set_reference_frame") {
       const input = mcpSetReferenceFrameSchema.safeParse(request.input ?? {});
       if (!input.success) throw new Error("Invalid reference frame request.");

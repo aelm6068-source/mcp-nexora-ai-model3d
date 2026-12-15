@@ -2,8 +2,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import * as z from "zod";
 import { BRIDGE_LIMITS } from "../../../src/ai-bridge-protocol";
-import { batchCommandSchema, executeCommandsInputSchema, mcpAnalyzeReferenceSchema, mcpCaptureViewsSchema, mcpCompareToReferenceSchema, mcpImportGlbSchema, mcpSetReferenceFrameSchema } from "../../../src/engine/schemas";
+import { batchCommandSchema, executeCommandsInputSchema, mcpAnalyzeReferenceSchema, mcpCaptureViewsSchema, mcpCompareToReferenceSchema, mcpFillWebSchema, mcpImportGlbSchema, mcpSetReferenceFrameSchema } from "../../../src/engine/schemas";
 import toolManifest from "./tool-manifest.json";
+import { MODEL_FROM_IMAGE_PLAYBOOK } from "./playbooks";
 import { sha256Hex, type BridgeError } from "./session";
 
 interface DurableStub { fetch(request: Request): Promise<Response> }
@@ -167,6 +168,7 @@ function registerMcpTools(server: McpServer, stub: DurableStub, secret: string):
   });
   register("set_reference_frame", mcpSetReferenceFrameSchema, "set_reference_frame");
   register("import_glb", mcpImportGlbSchema, "import_glb");
+  register("fill_web", mcpFillWebSchema, "fill_web");
 }
 
 async function mcpResponse(request: Request, env: Env, id: string, pathSecret?: string): Promise<Response> {
@@ -188,10 +190,12 @@ async function mcpResponse(request: Request, env: Env, id: string, pathSecret?: 
     compareToReference: z.toJSONSchema(mcpCompareToReferenceSchema),
     analyzeReference: z.toJSONSchema(mcpAnalyzeReferenceSchema),
     setReferenceFrame: z.toJSONSchema(mcpSetReferenceFrameSchema),
+    fillWeb: z.toJSONSchema(mcpFillWebSchema),
     importGlb: z.toJSONSchema(mcpImportGlbSchema),
     tools: toolManifest,
   };
   server.registerResource("engine-documentation", "nexora://engine/schema", { title: "Nexora engine Zod schemas", description: "JSON Schema generated from the active engine validation schemas.", mimeType: "application/json" }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(schemas) }] }));
+  server.registerResource("model-from-image-playbook", "nexora://playbooks/model-from-image", { title: "Model from image playbook", description: "A bounded numeric-first workflow for reference analysis, Web editing, fill, and silhouette comparison.", mimeType: "text/markdown" }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: MODEL_FROM_IMAGE_PLAYBOOK }] }));
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true, maxRequestBodySize: BRIDGE_LIMITS.maxBodyBytes });
   await server.connect(transport);
   const response = await transport.handleRequest(request);

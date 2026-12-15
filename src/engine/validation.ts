@@ -1,5 +1,5 @@
 import { PRIMITIVE_TYPES } from "./limits";
-import { addPrimitiveSchema, batchCommandSchema, captureViewsSchema, commandSchema, compareToReferenceSchema, deleteSchema, duplicateSchema, exportSchema, importGlbSchema, renameSchema, setMaterialSchema, setReferenceFrameSchema, setReferenceImageSchema, setTransformSchema } from "./schemas";
+import { addPrimitiveSchema, batchCommandSchema, captureViewsSchema, commandSchema, compareToReferenceSchema, deleteSchema, duplicateSchema, exportSchema, importGlbSchema, renameSchema, setMaterialSchema, setReferenceFrameSchema, setReferenceImageSchema, setTransformSchema, webCreateSchema, webEditSchema } from "./schemas";
 
 export const COMMAND_NAMES = [
   "add_primitive",
@@ -11,6 +11,8 @@ export const COMMAND_NAMES = [
   "import_glb",
   "set_reference_frame",
   "set_reference_image",
+  "web_create",
+  "web_edit",
   "capture_views",
   "compare_to_reference",
   "export",
@@ -27,6 +29,8 @@ const schemaByCommand = {
   import_glb: importGlbSchema,
   set_reference_frame: setReferenceFrameSchema,
   set_reference_image: setReferenceImageSchema,
+  web_create: webCreateSchema,
+  web_edit: webEditSchema,
   capture_views: captureViewsSchema,
   compare_to_reference: compareToReferenceSchema,
   export: exportSchema,
